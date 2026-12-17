@@ -5,13 +5,14 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/killerz3/admute-tv/releases/latest"><img src="https://img.shields.io/github/v/release/killerz3/admute-tv?color=black&label=release" alt="Latest Release"></a>
   <a href="https://github.com/killerz3/admute-tv/actions/workflows/build-apk.yml"><img src="https://github.com/killerz3/admute-tv/actions/workflows/build-apk.yml/badge.svg" alt="Build APK"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-black" alt="MIT"></a>
   <img src="https://img.shields.io/badge/platform-Android%20TV%208.0%2B-black" alt="Android TV 8.0+">
   <img src="https://img.shields.io/badge/network-0%20permissions-black" alt="Zero network permissions">
 </p>
 
-**[Product page](https://folio.kz3.dev/p/admute-tv)** · **[AGENTS.md](AGENTS.md)** (let an agent build & sideload it)
+**[Download APK (Latest Release)](https://github.com/killerz3/admute-tv/releases/latest)** · **[Product page](https://folio.kz3.dev/p/admute-tv)** · **[Demo Video (36s)](https://github.com/killerz3/admute-tv/raw/main/docs/admute-tv-demo-vo.mp4)** · **[AGENTS.md](AGENTS.md)** (let an agent build & sideload it)
 
 Automatically mutes or lowers volume on your Android TV when a streaming ad starts, and restores sound cleanly when your show resumes. Everything runs **100% on-device** — no internet permission, no cloud OCR, no data leaves your TV.
 
@@ -30,6 +31,11 @@ Follow the AGENTS.md in https://github.com/killerz3/admute-tv and install it on 
 <p align="center">
   <img src="https://raw.githubusercontent.com/killerz3/admute-tv/main/docs/tv-ui-showcase.png" alt="AdMute TV control panel and D-pad Custom Scan Box Editor" width="100%">
 </p>
+
+## Demo Video
+
+- **[Watch / Download 36s Explainer with Voiceover (`docs/admute-tv-demo-vo.mp4`)](https://github.com/killerz3/admute-tv/raw/main/docs/admute-tv-demo-vo.mp4)**
+- **[Watch / Download 36s Ambient-Only Cut (`docs/admute-tv-demo.mp4`)](https://github.com/killerz3/admute-tv/raw/main/docs/admute-tv-demo.mp4)**
 
 ## How it works
 
@@ -79,20 +85,17 @@ Open **Edit Custom Boxes** from the main screen. The editor fills the screen wit
 
 While adjusting: **Arrows** move (sky blue) or resize (amber) in 2% steps (5% when held), **OK** toggles Move ↔ Resize, and **Back** returns to the toolbar.
 
-## Build
+## Download & Build
 
-### Option A: GitHub Actions (no local setup)
+### Option A: Download prebuilt APK from GitHub Releases (easiest)
 
-1. Open the [**Actions**](https://github.com/killerz3/admute-tv/actions) tab and select the latest green **Build APK** run.
-2. Download the **`admute-tv-debug-apk`** artifact (`app-debug.apk`).
+1. Open [**Releases**](https://github.com/killerz3/admute-tv/releases/latest) and download **`admute-tv-v1.1.0.apk`** (no GitHub login or local SDK required).
+2. Every release APK is built by GitHub Actions with all unit tests passing and verified to contain **zero network permissions**.
 
-The workflow runs on `ubuntu-latest` with JDK 17 and Gradle 8.11.1 (`gradle testDebugUnitTest assembleDebug`).
+### Option B: Build via GitHub Actions or locally
 
-### Option B: Android Studio / CLI
-
-1. Open the repo in Android Studio (Ladybug or newer) with JDK 17 + Android SDK (compileSdk 35).
-2. Run **Build → Build Bundle(s) / APK(s) → Build APK(s)** (or `gradle testDebugUnitTest assembleDebug`).
-3. Output APK: `app/build/outputs/apk/debug/app-debug.apk`.
+- **GitHub Actions:** Open the [**Actions**](https://github.com/killerz3/admute-tv/actions) tab and download the **`admute-tv-debug-apk`** artifact from any green **Build APK** run (`ubuntu-latest`, JDK 17, Gradle 8.11.1).
+- **Android Studio / CLI:** Open the repo in Android Studio (Ladybug or newer) with JDK 17 + Android SDK (`compileSdk 35`) and run **Build → Build APK(s)** (or `gradle testDebugUnitTest assembleDebug`). Output: `app/build/outputs/apk/debug/app-debug.apk`.
 
 ## Sideload onto your TV
 

@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: build-apk-${{ github.ref }}
@@ -70,6 +70,24 @@ jobs:
           name: admute-tv-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+      - name: Publish GitHub Release on version tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          APK_NAME="admute-tv-${TAG}.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "${APK_NAME}"
+          SHA="$(sha256sum "${APK_NAME}" | awk '{print $1}')"
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" "${APK_NAME}" --clobber
+          else
+            gh release create "${TAG}" "${APK_NAME}" \
+              --title "AdMute TV ${TAG}" \
+              --notes "Verified zero-network-permission Android TV APK built by GitHub Actions.\n\n- **SHA-256:** \`${SHA}\`" \
+              --generate-notes
+          fi
 
       - name: Upload test reports (on failure)
         if: failure()
