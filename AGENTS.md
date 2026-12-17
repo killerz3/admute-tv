@@ -14,9 +14,10 @@ Three rules that override anything else you infer:
 1. **Never overwrite existing Accessibility services.** Always read
    `enabled_accessibility_services` first and append our component with `:` so
    the user's existing services keep working.
-2. **Never install an unverified APK.** Either download the latest green CI
-   artifact from `killerz3/admute-tv` (preferred when Android SDK isn't local)
-   or build locally with Gradle + JDK 17 + Android SDK (compileSdk 35).
+2. **Never install an unverified APK.** Either download the matching APK from the
+   latest GitHub Release of `killerz3/admute-tv` (built and network-permission-verified
+   by CI; preferred when Android SDK isn't local) or build locally with Gradle,
+   JDK 17 and the Android SDK (compileSdk 35).
 3. **Never change TV permissions the user didn't approve.** Enabling
    Accessibility, persistent screen capture (`PROJECT_MEDIA`), and optional
    Skip-Mute overlay (`SYSTEM_ALERT_WINDOW`) each require a clear yes.
@@ -35,36 +36,66 @@ and an optional Skip-Mute overlay.
 |---|---|---|
 | Same LAN as TV | Machine must be on the same Wi-Fi/LAN as the Android TV | ASK: if running on a remote cloud VM without LAN access to the TV, stop and tell the user to run Phases 2–4 from their laptop. |
 | `adb` (Android Platform-Tools) | `adb version` | AUTO: install via system package manager (`brew install android-platform-tools`, `apt install adb`, or Android Platform-Tools zip). Re-check `adb version`. |
-| APK source | Either `gh auth status` (to grab the latest CI artifact) OR local JDK 17 + Android SDK (`ANDROID_HOME`) on x86_64 Linux / macOS / Windows | Note: ARM64 (`aarch64`) Linux cannot run Google's x86_64 `aapt2` out of the box — prefer downloading the GitHub Actions APK artifact on ARM64 Linux. |
+| APK source | Either `gh auth status` (to grab the latest GitHub Release APK) OR local JDK 17 + Android SDK (`ANDROID_HOME`) on x86_64 Linux / macOS / Windows | Note: ARM64 (`aarch64`) Linux cannot run Google's x86_64 `aapt2` out of the box — prefer downloading the GitHub Release APK on ARM64 Linux. If `gh` is unavailable, the user can download the APK from https://github.com/killerz3/admute-tv/releases/latest in a browser. |
 
 ---
 
-## Phase 1 — Get or build `app-debug.apk` (AUTO)
+## Phase 1 — Get the right APK for the TV's CPU (AUTO)
 
-### Option A: Download prebuilt APK from GitHub Actions (fastest, no Android SDK needed)
+Releases ship four small, R8-shrunk APKs (all signed, all verified by CI to have zero network
+permissions):
+
+| Asset | For |
+|---|---|
+| `admute-tv-<TAG>-arm64-v8a.apk` | Nvidia Shield, Google TV Streamer, newer 4K TVs |
+| `admute-tv-<TAG>-armeabi-v7a.apk` | Chromecast with Google TV, Fire TV Stick, Mi Box, budget sticks |
+| `admute-tv-<TAG>-x86_64.apk` | Android TV emulators / x86 boxes |
+| `admute-tv-<TAG>-universal.apk` | Any TV (fallback when unsure) |
+
+Pick the ABI from the TV itself. If you are already connected (Phase 2 steps 1–2), read it now;
+otherwise use `universal`, or come back after connecting:
 
 ```bash
-gh run list --repo killerz3/admute-tv --workflow build-apk.yml --status success --limit 1 --json databaseId --jq '.[0].databaseId'
+ABI=$(adb -s <TV_IP>:5555 shell getprop ro.product.cpu.abi 2>/dev/null | tr -d '\r')
+case "$ABI" in
+  arm64-v8a|armeabi-v7a|x86_64) ;;
+  *) ABI=universal ;;   # unknown, x86, or not connected yet
+esac
+echo "Using ABI: $ABI"
 ```
 
-If a successful run ID is returned:
+Note: many 64-bit TV chips run a 32-bit Android userspace and report `armeabi-v7a`; that is
+expected, so trust `ro.product.cpu.abi` rather than the chip name.
+
+### Option A: Download from the latest GitHub Release (fastest, no Android SDK needed)
 
 ```bash
 mkdir -p /tmp/admute-tv-apk
-gh run download <RUN_ID> --repo killerz3/admute-tv --name admute-tv-debug-apk --dir /tmp/admute-tv-apk
-ls -lh /tmp/admute-tv-apk/app-debug.apk
+TAG=$(gh release view --repo killerz3/admute-tv --json tagName --jq .tagName)
+gh release download "$TAG" --repo killerz3/admute-tv \
+  --pattern "admute-tv-${TAG}-${ABI}.apk" --dir /tmp/admute-tv-apk --clobber
+APK=/tmp/admute-tv-apk/admute-tv-${TAG}-${ABI}.apk
+ls -lh "$APK"
 ```
+
+If that pattern matches nothing (an older release), fall back to `--pattern 'admute-tv-*-universal.apk'`
+and then to `--pattern '*.apk'`. You can also cross-check the file against the SHA-256 table in the
+release notes (`sha256sum "$APK"`).
 
 ### Option B: Build locally (macOS, Windows, or x86_64 Linux with JDK 17 + Android SDK)
 
 ```bash
 git clone https://github.com/killerz3/admute-tv ~/admute-tv
 cd ~/admute-tv
-gradle testDebugUnitTest assembleDebug
-ls -lh app/build/outputs/apk/debug/app-debug.apk
+gradle testDebugUnitTest assembleRelease
+ls -lh app/build/outputs/apk/release/
+APK=app/build/outputs/apk/release/app-${ABI}-release.apk
 ```
 
-Verify the APK file exists and is non-empty before moving to Phase 2.
+`assembleRelease` produces `app-{armeabi-v7a,arm64-v8a,x86_64,universal}-release.apk`, R8-shrunk and
+signed with the local debug key so they sideload directly.
+
+Verify `$APK` exists and is non-empty before moving to Phase 2 (use it as `<PATH_TO_APK>`).
 
 ---
 

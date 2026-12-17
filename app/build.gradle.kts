@@ -11,23 +11,45 @@ android {
         applicationId = "com.admute.tv"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.1.1"
+        // No ndk.abiFilters here: AGP rejects combining them with splits.abi below.
+    }
 
-        // Android TV / Google TV / Shield / Fire TV are all ARM: drop ML Kit's x86 native libs.
-        ndk {
-            abiFilters += listOf("armeabi-v7a", "arm64-v8a")
+    // One small APK per CPU ABI plus a universal fallback. Each split only carries its own copy
+    // of ML Kit's native OCR library (libmlkit_google_ocr_pipeline.so).
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("armeabi-v7a", "arm64-v8a", "x86_64")
+            isUniversalApk = true
+        }
+    }
+
+    // Store native libs compressed inside the APK (extracted on install) instead of
+    // uncompressed + page-aligned, which roughly halves the download size.
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
         }
     }
 
     buildTypes {
         release {
-            // Kept off so a sideloaded APK is easy to debug; rules are in proguard-rules.pro if enabled.
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            // Signed with the standard debug key so CI-built release APKs sideload out of the box
+            // without a private signing secret.
+            signingConfig = signingConfigs.getByName("debug")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+        }
+        debug {
+            // Fast local builds: no R8.
+            isMinifyEnabled = false
         }
     }
 

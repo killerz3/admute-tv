@@ -89,13 +89,21 @@ While adjusting: **Arrows** move (sky blue) or resize (amber) in 2% steps (5% wh
 
 ### Option A: Download prebuilt APK from GitHub Releases (easiest)
 
-1. Open [**Releases**](https://github.com/killerz3/admute-tv/releases/latest) and download **`admute-tv-v1.1.0.apk`** (no GitHub login or local SDK required).
-2. Every release APK is built by GitHub Actions with all unit tests passing and verified to contain **zero network permissions**.
+Open [**Releases**](https://github.com/killerz3/admute-tv/releases/latest) and download the **one APK that matches your TV** (no GitHub login or local SDK required):
+
+| APK | Size | For |
+|---|---|---|
+| `admute-tv-<version>-arm64-v8a.apk` | ~6–8 MB | Nvidia Shield, Google TV Streamer, newer 4K TVs |
+| `admute-tv-<version>-armeabi-v7a.apk` | ~5–6 MB | Chromecast with Google TV, Fire TV Stick, Mi Box, budget TV sticks |
+| `admute-tv-<version>-x86_64.apk` | ~7–9 MB | Android TV emulators / x86 boxes |
+| `admute-tv-<version>-universal.apk` | ~10–12 MB | Works on every TV if you're not sure |
+
+Not sure? `adb shell getprop ro.product.cpu.abi` prints your TV's ABI, or just grab **universal**. Every release APK is built by GitHub Actions with all unit tests passing, shrunk with R8, and verified to contain **zero network permissions**; the release notes list each file's SHA-256.
 
 ### Option B: Build via GitHub Actions or locally
 
-- **GitHub Actions:** Open the [**Actions**](https://github.com/killerz3/admute-tv/actions) tab and download the **`admute-tv-debug-apk`** artifact from any green **Build APK** run (`ubuntu-latest`, JDK 17, Gradle 8.11.1).
-- **Android Studio / CLI:** Open the repo in Android Studio (Ladybug or newer) with JDK 17 + Android SDK (`compileSdk 35`) and run **Build → Build APK(s)** (or `gradle testDebugUnitTest assembleDebug`). Output: `app/build/outputs/apk/debug/app-debug.apk`.
+- **GitHub Actions:** Open the [**Actions**](https://github.com/killerz3/admute-tv/actions) tab and download the **`admute-tv-release-apks`** artifact from any green **Build APK** run (`ubuntu-latest`, JDK 17, Gradle 8.11.1).
+- **Android Studio / CLI:** Open the repo in Android Studio (Ladybug or newer) with JDK 17 + Android SDK (`compileSdk 35`) and run `gradle testDebugUnitTest assembleRelease`. Output: `app/build/outputs/apk/release/app-{arm64-v8a,armeabi-v7a,x86_64,universal}-release.apk` (signed with your local debug key, so they sideload directly).
 
 ## Sideload onto your TV
 
@@ -104,7 +112,7 @@ While adjusting: **Arrows** move (sky blue) or resize (amber) in 2% steps (5% wh
 
 ```bash
 adb connect <tv-ip>:5555
-adb install -r app-debug.apk
+adb install -r admute-tv-<version>-<abi>.apk
 ```
 
    If an upgrade fails with `INSTALL_FAILED_UPDATE_INCOMPATIBLE`, the installed copy was signed with a different debug key (each CI run, or each machine, can use its own). Run `adb uninstall com.admute.tv` first (this resets AdMute's settings), or keep building locally with the same debug keystore.
