@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Dark Material Components theme (Theme.MaterialComponents.* without ".Light" is dark). -->
+    <style name="Theme.AdMuteTV" parent="Theme.MaterialComponents.NoActionBar">
+        <item name="colorPrimary">@color/focus_blue</item>
+        <item name="colorPrimaryVariant">@color/focus_blue_dark</item>
+        <item name="colorOnPrimary">@color/bg</item>
+        <item name="colorSecondary">@color/emerald</item>
+        <item name="colorSecondaryVariant">@color/emerald</item>
+        <item name="colorOnSecondary">@color/bg</item>
+        <item name="colorSurface">@color/card</item>
+        <item name="colorOnSurface">@color/text_primary</item>
+        <item name="colorError">@color/red</item>
+        <item name="android:colorBackground">@color/bg</item>
+        <item name="android:windowBackground">@color/bg</item>
+        <item name="android:statusBarColor">@color/bg</item>
+        <item name="android:navigationBarColor">@color/bg</item>
+        <item name="android:textColorPrimary">@color/text_primary</item>
+        <item name="android:textColorSecondary">@color/text_secondary</item>
+    </style>
+
+    <!-- Full-screen Custom Box Editor: no window chrome, darker canvas. -->
+    <style name="Theme.AdMuteTV.Editor" parent="Theme.AdMuteTV">
+        <item name="android:windowBackground">@color/editor_bg</item>
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:statusBarColor">@color/editor_bg</item>
+        <item name="android:navigationBarColor">@color/editor_bg</item>
+    </style>
+
+    <!-- Remote-clickable card container -->
+    <style name="Widget.AdMuteTV.Card" parent="">
+        <item name="android:background">@drawable/card_focus_bg</item>
+        <item name="android:orientation">vertical</item>
+        <item name="android:padding">20dp</item>
+        <item name="android:minHeight">112dp</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:defaultFocusHighlightEnabled" tools:targetApi="26">false</item>
+    </style>
+
+    <!-- Remote-clickable pill button (Unmute Now, dialog and editor actions) -->
+    <style name="Widget.AdMuteTV.Button" parent="">
+        <item name="android:background">@drawable/button_focus_bg</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+        <item name="android:gravity">center</item>
+        <item name="android:minHeight">56dp</item>
+        <item name="android:paddingStart">28dp</item>
+        <item name="android:paddingEnd">28dp</item>
+        <item name="android:paddingTop">12dp</item>
+        <item name="android:paddingBottom">12dp</item>
+        <item name="android:textColor">@color/text_primary</item>
+        <item name="android:textSize">18sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:singleLine">true</item>
+        <item name="android:defaultFocusHighlightEnabled" tools:targetApi="26">false</item>
+    </style>
+
+    <!-- Compact variant for the editor toolbar -->
+    <style name="Widget.AdMuteTV.Button.Hud">
+        <item name="android:minHeight">48dp</item>
+        <item name="android:paddingStart">20dp</item>
+        <item name="android:paddingEnd">20dp</item>
+        <item name="android:paddingTop">8dp</item>
+        <item name="android:paddingBottom">8dp</item>
+        <item name="android:textSize">16sp</item>
+    </style>
+
+    <!-- Toggleable suggestion chip (checked = activated state) -->
+    <style name="Widget.AdMuteTV.Chip" parent="Widget.AdMuteTV.Button">
+        <item name="android:background">@drawable/chip_focus_bg</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:paddingStart">20dp</item>
+        <item name="android:paddingEnd">20dp</item>
+        <item name="android:paddingTop">8dp</item>
+        <item name="android:paddingBottom">8dp</item>
+        <item name="android:textSize">16sp</item>
+    </style>
+
+    <style name="Text.AdMuteTV.SectionLabel" parent="">
+        <item name="android:textColor">@color/text_secondary</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:letterSpacing">0.12</item>
+    </style>
+
+    <!-- Small label above a card's value, e.g. "Unmute Delay" -->
+    <style name="Text.AdMuteTV.CardLabel" parent="">
+        <item name="android:textColor">@color/text_secondary</item>
+        <item name="android:textSize">16sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <style name="Text.AdMuteTV.CardValue" parent="">
+        <item name="android:textColor">@color/text_primary</item>
+        <item name="android:textSize">22sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <style name="Text.AdMuteTV.CardDesc" parent="">
+        <item name="android:textColor">@color/text_secondary</item>
+        <item name="android:textSize">15sp</item>
+    </style>
+</resources>

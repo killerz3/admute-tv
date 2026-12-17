@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Quick-add suggestion in the Custom Mute Words manager. activated = word is in the list. -->
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    style="@style/Widget.AdMuteTV.Chip"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content" />

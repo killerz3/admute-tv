@@ -1,0 +1,163 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Negative Words & Phrases ("Never Mute") manager. Top to bottom (the natural D-pad order):
+  Done -> quick-add chips -> Add Word / Add Full Phrase / Clear All -> scope toggle ->
+  Remove buttons for words -> Remove buttons for full phrases.
+-->
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:fillViewport="true"
+    android:scrollbars="none">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingHorizontal="32dp"
+        android:paddingTop="28dp"
+        android:paddingBottom="24dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/negative_title"
+                android:textColor="@color/text_primary"
+                android:textSize="26sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/btn_negative_done"
+                style="@style/Widget.AdMuteTV.Button.Hud"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/words_done"
+                android:textColor="@color/emerald" />
+        </LinearLayout>
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="@string/negative_subtitle"
+            android:textColor="@color/text_secondary"
+            android:textSize="15sp" />
+
+        <TextView
+            style="@style/Text.AdMuteTV.SectionLabel"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:layout_marginBottom="8dp"
+            android:text="@string/negative_suggestions" />
+
+        <com.google.android.material.chip.ChipGroup
+            android:id="@+id/group_negative_suggestions"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            app:chipSpacingHorizontal="12dp"
+            app:chipSpacingVertical="12dp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/btn_negative_add_word"
+                style="@style/Widget.AdMuteTV.Button.Hud"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:nextFocusLeft="@id/btn_negative_add_word"
+                android:nextFocusDown="@id/btn_negative_scope"
+                android:text="@string/negative_add_word"
+                android:textColor="@color/focus_blue" />
+
+            <TextView
+                android:id="@+id/btn_negative_add_phrase"
+                style="@style/Widget.AdMuteTV.Button.Hud"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="12dp"
+                android:nextFocusDown="@id/btn_negative_scope"
+                android:text="@string/negative_add_phrase"
+                android:textColor="@color/focus_blue" />
+
+            <TextView
+                android:id="@+id/btn_negative_clear"
+                style="@style/Widget.AdMuteTV.Button.Hud"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="12dp"
+                android:nextFocusRight="@id/btn_negative_clear"
+                android:nextFocusDown="@id/btn_negative_scope"
+                android:text="@string/words_clear_all" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/btn_negative_scope"
+            style="@style/Widget.AdMuteTV.Button.Hud"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:nextFocusLeft="@id/btn_negative_scope"
+            android:nextFocusRight="@id/btn_negative_scope"
+            android:nextFocusUp="@id/btn_negative_add_word"
+            android:text="@string/negative_scope_same" />
+
+        <TextView
+            style="@style/Text.AdMuteTV.SectionLabel"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:layout_marginBottom="4dp"
+            android:text="@string/negative_words_header" />
+
+        <TextView
+            android:id="@+id/tv_negative_words_empty"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/negative_words_empty"
+            android:textColor="@color/text_secondary"
+            android:textSize="16sp" />
+
+        <LinearLayout
+            android:id="@+id/list_negative_words"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical" />
+
+        <TextView
+            style="@style/Text.AdMuteTV.SectionLabel"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:layout_marginBottom="4dp"
+            android:text="@string/negative_phrases_header" />
+
+        <TextView
+            android:id="@+id/tv_negative_phrases_empty"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/negative_phrases_empty"
+            android:textColor="@color/text_secondary"
+            android:textSize="16sp" />
+
+        <LinearLayout
+            android:id="@+id/list_negative_phrases"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical" />
+    </LinearLayout>
+</ScrollView>

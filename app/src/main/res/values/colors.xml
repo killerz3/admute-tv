@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg">#0F141E</color>
+    <color name="card">#1B2333</color>
+    <color name="card_focused">#243049</color>
+    <color name="card_border">#2A3550</color>
+    <color name="info_strip">#151C2A</color>
+    <color name="focus_blue">#38BDF8</color>
+    <color name="focus_blue_dark">#0284C7</color>
+    <color name="emerald">#22C55E</color>
+    <color name="amber">#F59E0B</color>
+    <color name="red">#EF4444</color>
+    <color name="slate">#64748B</color>
+    <color name="text_primary">#F1F5F9</color>
+    <color name="text_secondary">#A3B1C6</color>
+    <color name="white">#FFFFFF</color>
+
+    <!-- Custom Box Editor -->
+    <color name="editor_bg">#05080D</color>
+    <color name="editor_screen">#111827</color>
+    <color name="editor_grid">#1F2937</color>
+    <color name="editor_guide">#475569</color>
+    <color name="editor_subtitle_zone">#33F59E0B</color>
+    <color name="editor_box_idle">#94A3B8</color>
+    <color name="editor_box_idle_fill">#2294A3B8</color>
+    <color name="editor_move_fill">#3338BDF8</color>
+    <color name="editor_resize_fill">#33F59E0B</color>
+    <color name="hud_bg">#E60F141E</color>
+</resources>

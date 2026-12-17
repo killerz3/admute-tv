@@ -1,0 +1,220 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AdMute TV</string>
+    <string name="accessibility_service_label">AdMute TV Ad Detector</string>
+    <string name="accessibility_service_description">AdMute TV uses Accessibility to read on-screen text and spot \"Ad\" labels (such as \"Ad 1 of 2\") in streaming apps, so it can mute the media volume while an ad plays and restore it afterwards. Everything is processed on this device; no screen content or data is ever sent off-device.</string>
+
+    <string name="app_tagline">Silences streaming ads automatically</string>
+
+    <!-- Status banner -->
+    <string name="status_listening">Listening</string>
+    <string name="status_muted">Muted — Ad Detected</string>
+    <string name="status_paused">Paused</string>
+    <string name="status_setup">Setup Needed</string>
+    <string name="last_match_none">No ads detected yet</string>
+    <string name="last_match_fmt">Last: \"%1$s\" (%2$s)</string>
+    <string name="last_match_reason_fmt">Reason: %1$s</string>
+    <string name="source_ocr">OCR</string>
+    <string name="source_accessibility">Accessibility</string>
+    <string name="source_unknown">unknown</string>
+    <string name="ads_muted_fmt">Ads muted this session: %1$d</string>
+    <string name="btn_unmute_now">Skip Mute</string>
+    <string name="status_skipped">Ad Skipped</string>
+    <string name="last_ignored_fmt">Ignored by rule: \"%1$s\"</string>
+
+    <!-- Sections -->
+    <string name="section_protection">PROTECTION</string>
+    <string name="section_scan_area">SCAN AREA</string>
+    <string name="section_rules">MUTE RULES</string>
+    <string name="section_audio">AUDIO</string>
+    <string name="section_detection">DETECTION</string>
+    <string name="section_extras">ON-SCREEN</string>
+
+    <!-- Engine cards -->
+    <string name="master_title">Auto-Mute</string>
+    <string name="master_desc">Master switch for all ad muting</string>
+    <string name="state_on">ON</string>
+    <string name="state_off">OFF</string>
+
+    <string name="a11y_title">Accessibility Detector</string>
+    <string name="a11y_desc">DRM-safe. Prime Video, Hulu, Tubi, Peacock. OK opens settings.</string>
+    <string name="a11y_active">Active</string>
+    <string name="a11y_not_enabled">Not Enabled</string>
+
+    <string name="ocr_title">Screen OCR Detector</string>
+    <string name="ocr_desc">For YouTube TV and live streams. OK starts or stops it.</string>
+    <string name="ocr_running">Running</string>
+    <string name="ocr_stopped">Stopped</string>
+
+    <!-- Scan area -->
+    <string name="setting_scan_mode">Scan Mode</string>
+    <string name="scan_mode_corners">Corners Only</string>
+    <string name="scan_mode_full">Full Screen</string>
+    <string name="scan_mode_custom">Custom Boxes</string>
+    <string name="scan_mode_corners_desc">Subtitle-safe: only the 4 screen corners are read. OK to change.</string>
+    <string name="scan_mode_full_desc">Reads the whole screen. Subtitles may cause false mutes.</string>
+    <string name="scan_mode_custom_desc">Only your boxes are read (OCR and Accessibility).</string>
+    <string name="scan_mode_custom_empty_desc">No boxes yet, so the corners are used. Draw one in Edit Custom Boxes.</string>
+
+    <string name="setting_custom_boxes">Edit Custom Boxes</string>
+    <string name="boxes_none">None yet</string>
+    <plurals name="boxes_count">
+        <item quantity="one">%1$d box</item>
+        <item quantity="other">%1$d boxes</item>
+    </plurals>
+    <string name="boxes_desc">Draw exactly where ads show their badge. OK opens the editor.</string>
+    <string name="boxes_in_use">In use</string>
+    <string name="boxes_not_in_use">Not in use (pick Custom Boxes)</string>
+    <string name="boxes_value_fmt">%1$s · %2$s</string>
+
+    <!-- Rules & audio -->
+    <string name="setting_keywords">Custom Mute Words</string>
+    <string name="keywords_none">None yet</string>
+    <string name="keywords_card_desc">Extra words or phrases that mute, e.g. Promo. OK to manage.</string>
+    <plurals name="keywords_count_fmt">
+        <item quantity="one">%1$d word: %2$s</item>
+        <item quantity="other">%1$d words: %2$s</item>
+    </plurals>
+
+    <string name="setting_audio_action">Audio Action</string>
+    <string name="audio_mute">Mute Audio</string>
+    <string name="audio_duck">Lower Volume to 0 (CEC)</string>
+    <string name="audio_reduce">Reduce Volume Only</string>
+    <string name="audio_mute_desc">Silences ads completely. OK to change.</string>
+    <string name="audio_duck_desc">For CEC soundbars that ignore mute.</string>
+    <string name="audio_reduce_desc">Keeps ads faintly audible at a lower level.</string>
+
+    <string name="setting_reduce_level">Reduced Volume Level</string>
+    <string name="reduce_level_fmt">%1$d%%</string>
+    <string name="reduce_level_desc">Share of your volume kept during ads.</string>
+
+    <string name="setting_unmute_delay">Unmute Delay</string>
+
+    <string name="setting_scan_speed">OCR Scan Speed</string>
+    <string name="speed_fast">Fast (0.8s)</string>
+    <string name="speed_balanced">Balanced (1.2s)</string>
+    <string name="speed_saver">Saver (2.0s)</string>
+    <string name="speed_custom_fmt">Custom (%1$.1fs)</string>
+
+    <string name="setting_sensitivity">Detection Sensitivity</string>
+    <string name="sensitivity_instant">Instant (1 hit)</string>
+    <string name="sensitivity_balanced">Balanced (2 hits)</string>
+    <string name="sensitivity_strict">Strict (3 hits)</string>
+
+    <string name="setting_skip_overlay">Skip-Mute Overlay</string>
+    <string name="skip_overlay_desc">Small \"Skip\" pill while an ad is muted.</string>
+    <string name="skip_overlay_needs_permission">On · Needs permission</string>
+    <string name="toast_overlay_permission">Allow \"Display over other apps\" for AdMute TV.</string>
+    <string name="toast_overlay_unavailable">This TV hides the overlay setting. Grant it with ADB: appops set com.admute.tv SYSTEM_ALERT_WINDOW allow</string>
+
+    <string name="setting_overlay_corner">Overlay Corner</string>
+    <string name="corner_bottom_right">Bottom Right</string>
+    <string name="corner_top_right">Top Right</string>
+    <string name="corner_bottom_left">Bottom Left</string>
+    <string name="corner_top_left">Top Left</string>
+
+    <string name="setting_status_toasts">Status Toasts</string>
+    <string name="status_toasts_desc">Brief pop-up when audio is muted or restored.</string>
+
+    <string name="overlay_muted">Ad Muted · Skip</string>
+    <string name="overlay_reduced">Vol Reduced · Skip</string>
+    <string name="overlay_skip_cd">Skip mute for this ad break</string>
+
+    <string name="setting_strict">\"Ad\" Word Match</string>
+    <string name="strict_smart">Smart Badges</string>
+    <string name="strict_any">Any Standalone \"Ad\"</string>
+
+    <!-- Custom Mute Words manager -->
+    <string name="words_title">Custom Mute Words</string>
+    <string name="words_subtitle">AdMute mutes when one of these appears on screen. Whole words only: \"Promo\" won\'t match \"Promotion\".</string>
+    <string name="words_suggestions">QUICK ADD (OK toggles)</string>
+    <string name="words_yours">YOUR WORDS</string>
+    <string name="words_empty">No custom words yet. Toggle a suggestion above or add your own.</string>
+    <string name="words_remove">Remove</string>
+    <string name="words_remove_cd">Remove %1$s</string>
+    <string name="words_add">+ Add Word</string>
+    <string name="words_clear_all">Clear All</string>
+    <string name="words_done">Done</string>
+    <string name="words_add_title">Add a mute word</string>
+    <string name="words_add_message">Type a word or short phrase, e.g. Buy now. Tip: a phone remote app makes typing easier.</string>
+    <string name="words_add_hint">Word or phrase</string>
+    <string name="words_clear_confirm">Remove all %1$d custom words?</string>
+    <string name="toast_word_added">Added \"%1$s\"</string>
+    <string name="toast_word_duplicate">\"%1$s\" is already in the list</string>
+    <string name="toast_word_limit">You can have up to %1$d words</string>
+    <string name="btn_add">Add</string>
+    <string name="btn_save">Save</string>
+    <string name="btn_cancel">Cancel</string>
+    <string name="btn_clear">Clear</string>
+
+    <!-- Negative Words & Phrases (Never Mute) -->
+    <string name="setting_negative">Negative Words &amp; Phrases</string>
+    <string name="negative_card_desc">Never mute when these show, e.g. Skip Intro. OK to manage.</string>
+    <string name="negative_none">None yet</string>
+    <string name="negative_summary_fmt">%1$s · %2$s</string>
+    <plurals name="negative_words_count">
+        <item quantity="one">%1$d word</item>
+        <item quantity="other">%1$d words</item>
+    </plurals>
+    <plurals name="negative_phrases_count">
+        <item quantity="one">%1$d phrase</item>
+        <item quantity="other">%1$d phrases</item>
+    </plurals>
+    <string name="negative_title">Negative Words &amp; Phrases</string>
+    <string name="negative_subtitle">AdMute never mutes text containing these, even if it also looks like an ad. Words match whole words; full phrases match word for word.</string>
+    <string name="negative_suggestions">QUICK ADD (OK toggles)</string>
+    <string name="negative_words_header">NEGATIVE WORDS</string>
+    <string name="negative_phrases_header">NEGATIVE FULL PHRASES</string>
+    <string name="negative_words_empty">No negative words yet.</string>
+    <string name="negative_phrases_empty">No negative phrases yet.</string>
+    <string name="negative_add_word">+ Add Word</string>
+    <string name="negative_add_phrase">+ Add Full Phrase</string>
+    <string name="negative_add_word_title">Add a negative word</string>
+    <string name="negative_add_word_message">One word, e.g. Trailer. Text containing it is never muted.</string>
+    <string name="negative_add_phrase_title">Add a negative full phrase</string>
+    <string name="negative_add_phrase_message">Two or more words, e.g. Next Episode. Text containing the whole phrase is never muted.</string>
+    <string name="negative_add_hint">Word or phrase</string>
+    <string name="negative_clear_confirm">Remove all %1$d negative words and phrases?</string>
+    <string name="negative_scope_same">Applies to: Same Text Only</string>
+    <string name="negative_scope_screen">Applies to: Whole Screen</string>
+    <string name="toast_negative_added_word">Added word \"%1$s\"</string>
+    <string name="toast_negative_added_phrase">Added full phrase \"%1$s\"</string>
+    <string name="toast_negative_limit">You can have up to %1$d of each</string>
+
+    <!-- Custom Box Editor -->
+    <string name="editor_title">Custom Scan Boxes</string>
+    <string name="editor_adjust">Adjust Box</string>
+    <string name="editor_add">Add Box</string>
+    <string name="editor_next">Next Box</string>
+    <string name="editor_delete">Delete Box</string>
+    <string name="editor_reset">Reset</string>
+    <string name="editor_save">Save &amp; Done</string>
+    <string name="editor_hint_toolbar">Adjust Box: move or resize the selected box · Add Box: new box (max %1$d) · Next Box: select another · Delete Box: remove it · Reset: undo all edits · Save &amp; Done: keep and exit · Back: leave</string>
+    <string name="editor_hint_empty">No boxes yet. Press OK on Add Box to place one, then Adjust Box to fit it over the ad badge.</string>
+    <string name="editor_hint_move">MOVE · Arrows move the box · OK: switch to Resize · Back: done adjusting</string>
+    <string name="editor_hint_resize">RESIZE · Left/Right: width · Up/Down: height · OK: switch to Move · Back: done adjusting</string>
+    <string name="editor_status_fmt">Box %1$d of %2$d · %3$s</string>
+    <string name="editor_status_empty">0 boxes</string>
+    <string name="editor_mode_move">MOVE</string>
+    <string name="editor_mode_resize">RESIZE</string>
+    <string name="editor_mode_select">Selected</string>
+    <string name="editor_box_label_fmt">Box %1$d</string>
+    <string name="editor_subtitle_zone">Subtitles</string>
+    <string name="editor_safe_area">Title-safe area</string>
+    <string name="editor_limit">You can have up to %1$d boxes</string>
+    <string name="editor_discard_title">Save your boxes?</string>
+    <string name="editor_discard_message">You have unsaved changes.</string>
+    <string name="editor_discard">Discard</string>
+    <string name="editor_keep_editing">Keep Editing</string>
+    <string name="editor_reset_title">Reset boxes?</string>
+    <string name="editor_reset_message">Go back to the boxes you had when you opened the editor.</string>
+    <string name="toast_boxes_saved_custom">Boxes saved. Scan Mode set to Custom Boxes.</string>
+    <string name="toast_boxes_saved">Boxes saved</string>
+    <string name="toast_boxes_empty_fallback">No boxes saved: OCR will scan the corners.</string>
+    <string name="toast_custom_needs_boxes">Custom Boxes selected. Open Edit Custom Boxes to draw one.</string>
+
+    <!-- Toasts -->
+    <string name="toast_a11y_unavailable">Can\'t open Accessibility settings on this TV. Enable it with ADB — see the README.</string>
+    <string name="toast_capture_unavailable">Screen capture isn\'t available on this device.</string>
+    <string name="toast_capture_denied">Screen capture permission was not granted.</string>
+</resources>

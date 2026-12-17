@@ -1,0 +1,136 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Full-screen, D-pad-only Custom Box Editor.
+  The canvas (BoxEditorView) is never focusable: the remote always moves between the toolbar
+  buttons, so the user can't get trapped. "Adjust Box" enters a capture mode where arrows
+  move/resize the selected box, OK toggles Move/Resize and Back returns to the toolbar.
+  The HUD panel is re-anchored to the top or bottom edge, away from the selected box.
+-->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/editor_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/editor_bg">
+
+    <com.admute.tv.ui.BoxEditorView
+        android:id="@+id/box_editor"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <LinearLayout
+        android:id="@+id/hud"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|center_horizontal"
+        android:layout_margin="24dp"
+        android:background="@drawable/hud_bg"
+        android:orientation="vertical"
+        android:paddingHorizontal="20dp"
+        android:paddingVertical="14dp">
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/editor_title"
+                android:textColor="@color/text_primary"
+                android:textSize="20sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tv_editor_status"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="16dp"
+                android:textColor="@color/text_secondary"
+                android:textSize="16sp" />
+
+            <TextView
+                android:id="@+id/tv_mode_chip"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="16dp"
+                android:background="@drawable/pill_status_bg"
+                android:paddingHorizontal="14dp"
+                android:paddingVertical="4dp"
+                android:textColor="@color/bg"
+                android:textSize="14sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/toolbar"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/btn_adjust"
+                style="@style/Widget.AdMuteTV.Button.Hud"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:nextFocusLeft="@id/btn_adjust"
+                android:layout_marginEnd="10dp"
+                android:text="@string/editor_adjust"
+                android:textColor="@color/focus_blue" />
+
+            <TextView
+                android:id="@+id/btn_add"
+                style="@style/Widget.AdMuteTV.Button.Hud"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="10dp"
+                android:text="@string/editor_add" />
+
+            <TextView
+                android:id="@+id/btn_next"
+                style="@style/Widget.AdMuteTV.Button.Hud"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="10dp"
+                android:text="@string/editor_next" />
+
+            <TextView
+                android:id="@+id/btn_delete"
+                style="@style/Widget.AdMuteTV.Button.Hud"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="10dp"
+                android:text="@string/editor_delete"
+                android:textColor="@color/red" />
+
+            <TextView
+                android:id="@+id/btn_reset"
+                style="@style/Widget.AdMuteTV.Button.Hud"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="10dp"
+                android:text="@string/editor_reset" />
+
+            <TextView
+                android:id="@+id/btn_save"
+                style="@style/Widget.AdMuteTV.Button.Hud"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:nextFocusRight="@id/btn_save"
+                android:text="@string/editor_save"
+                android:textColor="@color/emerald" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/tv_hint"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:maxWidth="760dp"
+            android:textColor="@color/text_secondary"
+            android:textSize="15sp" />
+    </LinearLayout>
+</FrameLayout>

@@ -1,0 +1,804 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  AdMute TV control panel (10-foot UI).
+  Hierarchy: status header -> primary controls -> scan area -> mute rules & audio.
+  D-pad: every card is focusable; asymmetric rows (3 above 2, 2 above 3) have explicit
+  nextFocusUp/Down so the remote always lands on the card underneath, and row-edge cards
+  pin Left/Right to themselves so sideways presses never jump into another row.
+  The links below match the default state; MainActivity.linkFocusGrid() recomputes them
+  whenever a conditional card (Reduced Volume Level, Overlay Corner) appears or hides.
+-->
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/scroll_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/bg"
+    android:clipChildren="false"
+    android:clipToPadding="false"
+    android:fillViewport="true"
+    android:paddingHorizontal="48dp"
+    android:paddingVertical="27dp"
+    android:scrollbars="none">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:clipChildren="false"
+        android:clipToPadding="false"
+        android:orientation="vertical">
+
+        <!-- Header + live status badge -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="8dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:layout_width="56dp"
+                android:layout_height="56dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_app_icon" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="20dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/app_name"
+                    android:textColor="@color/text_primary"
+                    android:textSize="32sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/app_tagline"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="16sp" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/tv_status_badge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/pill_status_bg"
+                android:paddingHorizontal="28dp"
+                android:paddingVertical="12dp"
+                android:text="@string/status_setup"
+                android:textColor="@color/bg"
+                android:textSize="20sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <!-- Last match / count / Unmute Now -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="8dp"
+            android:layout_marginTop="16dp"
+            android:background="@drawable/info_strip_bg"
+            android:gravity="center_vertical"
+            android:minHeight="72dp"
+            android:orientation="horizontal"
+            android:paddingHorizontal="20dp"
+            android:paddingVertical="10dp">
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/tv_last_match"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="@string/last_match_none"
+                    android:textColor="@color/text_primary"
+                    android:textSize="20sp" />
+
+                <TextView
+                    android:id="@+id/tv_last_reason"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="15sp"
+                    android:visibility="gone" />
+
+                <TextView
+                    android:id="@+id/tv_ads_muted"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="16sp" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/btn_unmute"
+                style="@style/Widget.AdMuteTV.Button"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="24dp"
+                android:nextFocusDown="@id/card_ocr"
+                android:nextFocusLeft="@id/btn_unmute"
+                android:nextFocusRight="@id/btn_unmute"
+                android:nextFocusUp="@id/btn_unmute"
+                android:text="@string/btn_unmute_now"
+                android:textColor="@color/amber"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <TextView
+            style="@style/Text.AdMuteTV.SectionLabel"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:layout_marginTop="24dp"
+            android:layout_marginBottom="4dp"
+            android:text="@string/section_protection" />
+
+        <!-- Row 1 (3 cards): primary controls -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:baselineAligned="false"
+            android:orientation="horizontal">
+
+            <LinearLayout
+                android:id="@+id/card_master"
+                style="@style/Widget.AdMuteTV.Card"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:layout_margin="8dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:nextFocusLeft="@id/card_master"
+                android:nextFocusDown="@id/card_scan_mode">
+
+                <TextView
+                    style="@style/Text.AdMuteTV.CardLabel"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/master_title" />
+
+                <TextView
+                    android:id="@+id/value_master"
+                    style="@style/Text.AdMuteTV.CardValue"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:ellipsize="end"
+                    android:maxLines="2"
+                    android:text="@string/state_off" />
+
+                <TextView
+                    style="@style/Text.AdMuteTV.CardDesc"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/master_desc" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/card_accessibility"
+                style="@style/Widget.AdMuteTV.Card"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:layout_margin="8dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:nextFocusDown="@id/card_custom_boxes">
+
+                <TextView
+                    style="@style/Text.AdMuteTV.CardLabel"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/a11y_title" />
+
+                <TextView
+                    android:id="@+id/value_accessibility"
+                    style="@style/Text.AdMuteTV.CardValue"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:ellipsize="end"
+                    android:maxLines="2"
+                    android:text="@string/a11y_not_enabled" />
+
+                <TextView
+                    style="@style/Text.AdMuteTV.CardDesc"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/a11y_desc" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/card_ocr"
+                style="@style/Widget.AdMuteTV.Card"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:layout_margin="8dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:nextFocusRight="@id/card_ocr"
+                android:nextFocusDown="@id/card_custom_boxes">
+
+                <TextView
+                    style="@style/Text.AdMuteTV.CardLabel"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/ocr_title" />
+
+                <TextView
+                    android:id="@+id/value_ocr"
+                    style="@style/Text.AdMuteTV.CardValue"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:ellipsize="end"
+                    android:maxLines="2"
+                    android:text="@string/ocr_stopped" />
+
+                <TextView
+                    style="@style/Text.AdMuteTV.CardDesc"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/ocr_desc" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <TextView
+            style="@style/Text.AdMuteTV.SectionLabel"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:layout_marginTop="28dp"
+            android:layout_marginBottom="4dp"
+            android:text="@string/section_scan_area" />
+
+        <!-- Row 2 (2 cards): scan mode + custom box editor -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:baselineAligned="false"
+            android:orientation="horizontal">
+
+            <LinearLayout
+                android:id="@+id/card_scan_mode"
+                style="@style/Widget.AdMuteTV.Card"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:layout_margin="8dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:nextFocusLeft="@id/card_scan_mode"
+                android:nextFocusUp="@id/card_master"
+                android:nextFocusDown="@id/card_keywords">
+
+                <TextView
+                    style="@style/Text.AdMuteTV.CardLabel"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/setting_scan_mode" />
+
+                <TextView
+                    android:id="@+id/value_scan_mode"
+                    style="@style/Text.AdMuteTV.CardValue"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:ellipsize="end"
+                    android:maxLines="2"
+                    android:text="@string/scan_mode_corners" />
+
+                <TextView
+                    android:id="@+id/desc_scan_mode"
+                    style="@style/Text.AdMuteTV.CardDesc"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/scan_mode_corners_desc" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/card_custom_boxes"
+                style="@style/Widget.AdMuteTV.Card"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:layout_margin="8dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:nextFocusRight="@id/card_custom_boxes"
+                android:nextFocusUp="@id/card_ocr"
+                android:nextFocusDown="@id/card_negative">
+
+                <TextView
+                    style="@style/Text.AdMuteTV.CardLabel"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/setting_custom_boxes" />
+
+                <TextView
+                    android:id="@+id/value_custom_boxes"
+                    style="@style/Text.AdMuteTV.CardValue"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:ellipsize="end"
+                    android:maxLines="2"
+                    android:text="@string/boxes_none" />
+
+                <TextView
+                    android:id="@+id/desc_custom_boxes"
+                    style="@style/Text.AdMuteTV.CardDesc"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/boxes_desc" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <TextView
+            style="@style/Text.AdMuteTV.SectionLabel"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:layout_marginTop="28dp"
+            android:layout_marginBottom="4dp"
+            android:text="@string/section_rules" />
+
+        <!-- Row 3 (2 cards): mute words + never-mute rules -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:baselineAligned="false"
+            android:orientation="horizontal">
+
+            <LinearLayout
+                android:id="@+id/card_keywords"
+                style="@style/Widget.AdMuteTV.Card"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:layout_margin="8dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:nextFocusLeft="@id/card_keywords"
+                android:nextFocusUp="@id/card_scan_mode"
+                android:nextFocusDown="@id/card_audio_action">
+
+                <TextView
+                    style="@style/Text.AdMuteTV.CardLabel"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/setting_keywords" />
+
+                <TextView
+                    android:id="@+id/value_keywords"
+                    style="@style/Text.AdMuteTV.CardValue"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:ellipsize="end"
+                    android:maxLines="2"
+                    android:text="@string/keywords_none" />
+
+                <TextView
+                    android:id="@+id/desc_keywords"
+                    style="@style/Text.AdMuteTV.CardDesc"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/keywords_card_desc" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/card_negative"
+                style="@style/Widget.AdMuteTV.Card"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:layout_margin="8dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:nextFocusRight="@id/card_negative"
+                android:nextFocusUp="@id/card_custom_boxes"
+                android:nextFocusDown="@id/card_unmute_delay">
+
+                <TextView
+                    style="@style/Text.AdMuteTV.CardLabel"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/setting_negative" />
+
+                <TextView
+                    android:id="@+id/value_negative"
+                    style="@style/Text.AdMuteTV.CardValue"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:ellipsize="end"
+                    android:maxLines="2"
+                    android:text="@string/negative_none" />
+
+                <TextView
+                    style="@style/Text.AdMuteTV.CardDesc"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/negative_card_desc" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <TextView
+            style="@style/Text.AdMuteTV.SectionLabel"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:layout_marginTop="28dp"
+            android:layout_marginBottom="4dp"
+            android:text="@string/section_audio" />
+
+        <!-- Row 4 (2-3 cards): audio action, reduce level (REDUCE only), unmute delay -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:baselineAligned="false"
+            android:orientation="horizontal">
+
+            <LinearLayout
+                android:id="@+id/card_audio_action"
+                style="@style/Widget.AdMuteTV.Card"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:layout_margin="8dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:nextFocusLeft="@id/card_audio_action"
+                android:nextFocusRight="@id/card_unmute_delay"
+                android:nextFocusUp="@id/card_keywords"
+                android:nextFocusDown="@id/card_sensitivity">
+
+                <TextView
+                    style="@style/Text.AdMuteTV.CardLabel"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/setting_audio_action" />
+
+                <TextView
+                    android:id="@+id/value_audio_action"
+                    style="@style/Text.AdMuteTV.CardValue"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:ellipsize="end"
+                    android:maxLines="2"
+                    android:text="@string/audio_mute" />
+
+                <TextView
+                    android:id="@+id/desc_audio_action"
+                    style="@style/Text.AdMuteTV.CardDesc"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/audio_mute_desc" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/card_reduce_level"
+                style="@style/Widget.AdMuteTV.Card"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:layout_margin="8dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:nextFocusLeft="@id/card_audio_action"
+                android:nextFocusRight="@id/card_unmute_delay"
+                android:nextFocusUp="@id/card_keywords"
+                android:nextFocusDown="@id/card_scan_speed"
+                android:visibility="gone">
+
+                <TextView
+                    style="@style/Text.AdMuteTV.CardLabel"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/setting_reduce_level" />
+
+                <TextView
+                    android:id="@+id/value_reduce_level"
+                    style="@style/Text.AdMuteTV.CardValue"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:ellipsize="end"
+                    android:maxLines="2" />
+
+                <TextView
+                    style="@style/Text.AdMuteTV.CardDesc"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/reduce_level_desc" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/card_unmute_delay"
+                style="@style/Widget.AdMuteTV.Card"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:layout_margin="8dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:nextFocusLeft="@id/card_audio_action"
+                android:nextFocusRight="@id/card_unmute_delay"
+                android:nextFocusUp="@id/card_negative"
+                android:nextFocusDown="@id/card_strict_match">
+
+                <TextView
+                    style="@style/Text.AdMuteTV.CardLabel"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/setting_unmute_delay" />
+
+                <TextView
+                    android:id="@+id/value_unmute_delay"
+                    style="@style/Text.AdMuteTV.CardValue"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:ellipsize="end"
+                    android:maxLines="2" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <TextView
+            style="@style/Text.AdMuteTV.SectionLabel"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:layout_marginTop="28dp"
+            android:layout_marginBottom="4dp"
+            android:text="@string/section_detection" />
+
+        <!-- Row 5 (3 cards): sensitivity, OCR speed, "Ad" word match -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:baselineAligned="false"
+            android:orientation="horizontal">
+
+            <LinearLayout
+                android:id="@+id/card_sensitivity"
+                style="@style/Widget.AdMuteTV.Card"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:layout_margin="8dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:nextFocusLeft="@id/card_sensitivity"
+                android:nextFocusUp="@id/card_audio_action"
+                android:nextFocusDown="@id/card_skip_overlay">
+
+                <TextView
+                    style="@style/Text.AdMuteTV.CardLabel"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/setting_sensitivity" />
+
+                <TextView
+                    android:id="@+id/value_sensitivity"
+                    style="@style/Text.AdMuteTV.CardValue"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:ellipsize="end"
+                    android:maxLines="2" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/card_scan_speed"
+                style="@style/Widget.AdMuteTV.Card"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:layout_margin="8dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:nextFocusUp="@id/card_unmute_delay"
+                android:nextFocusDown="@id/card_status_toasts">
+
+                <TextView
+                    style="@style/Text.AdMuteTV.CardLabel"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/setting_scan_speed" />
+
+                <TextView
+                    android:id="@+id/value_scan_speed"
+                    style="@style/Text.AdMuteTV.CardValue"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:ellipsize="end"
+                    android:maxLines="2" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/card_strict_match"
+                style="@style/Widget.AdMuteTV.Card"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:layout_margin="8dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:nextFocusRight="@id/card_strict_match"
+                android:nextFocusUp="@id/card_unmute_delay"
+                android:nextFocusDown="@id/card_status_toasts">
+
+                <TextView
+                    style="@style/Text.AdMuteTV.CardLabel"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/setting_strict" />
+
+                <TextView
+                    android:id="@+id/value_strict_match"
+                    style="@style/Text.AdMuteTV.CardValue"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:ellipsize="end"
+                    android:maxLines="2" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <TextView
+            style="@style/Text.AdMuteTV.SectionLabel"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:layout_marginTop="28dp"
+            android:layout_marginBottom="4dp"
+            android:text="@string/section_extras" />
+
+        <!-- Row 6 (2-3 cards): skip overlay, overlay corner (overlay on only), status toasts -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:baselineAligned="false"
+            android:orientation="horizontal">
+
+            <LinearLayout
+                android:id="@+id/card_skip_overlay"
+                style="@style/Widget.AdMuteTV.Card"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:layout_margin="8dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:nextFocusLeft="@id/card_skip_overlay"
+                android:nextFocusRight="@id/card_status_toasts"
+                android:nextFocusUp="@id/card_sensitivity"
+                android:nextFocusDown="@id/card_skip_overlay">
+
+                <TextView
+                    style="@style/Text.AdMuteTV.CardLabel"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/setting_skip_overlay" />
+
+                <TextView
+                    android:id="@+id/value_skip_overlay"
+                    style="@style/Text.AdMuteTV.CardValue"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:ellipsize="end"
+                    android:maxLines="2"
+                    android:text="@string/state_off" />
+
+                <TextView
+                    style="@style/Text.AdMuteTV.CardDesc"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/skip_overlay_desc" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/card_overlay_corner"
+                style="@style/Widget.AdMuteTV.Card"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:layout_margin="8dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:nextFocusLeft="@id/card_skip_overlay"
+                android:nextFocusRight="@id/card_status_toasts"
+                android:nextFocusUp="@id/card_scan_speed"
+                android:nextFocusDown="@id/card_overlay_corner"
+                android:visibility="gone">
+
+                <TextView
+                    style="@style/Text.AdMuteTV.CardLabel"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/setting_overlay_corner" />
+
+                <TextView
+                    android:id="@+id/value_overlay_corner"
+                    style="@style/Text.AdMuteTV.CardValue"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:ellipsize="end"
+                    android:maxLines="2"
+                    android:text="@string/corner_bottom_right" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/card_status_toasts"
+                style="@style/Widget.AdMuteTV.Card"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:layout_margin="8dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:nextFocusLeft="@id/card_skip_overlay"
+                android:nextFocusRight="@id/card_status_toasts"
+                android:nextFocusUp="@id/card_strict_match"
+                android:nextFocusDown="@id/card_status_toasts">
+
+                <TextView
+                    style="@style/Text.AdMuteTV.CardLabel"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/setting_status_toasts" />
+
+                <TextView
+                    android:id="@+id/value_status_toasts"
+                    style="@style/Text.AdMuteTV.CardValue"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:ellipsize="end"
+                    android:maxLines="2"
+                    android:text="@string/state_off" />
+
+                <TextView
+                    style="@style/Text.AdMuteTV.CardDesc"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/status_toasts_desc" />
+            </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+</ScrollView>

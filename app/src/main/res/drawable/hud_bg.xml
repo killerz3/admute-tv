@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Translucent rounded panel behind the Custom Box Editor toolbar and hint. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="@color/hud_bg" />
+    <stroke android:width="1dp" android:color="@color/card_border" />
+    <corners android:radius="24dp" />
+</shape>
