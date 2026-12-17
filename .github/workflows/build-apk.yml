@@ -37,6 +37,33 @@ jobs:
       - name: Unit tests and debug APK
         run: gradle testDebugUnitTest assembleDebug --stacktrace
 
+      # AdMute TV is 100% on-device: fail if any dependency sneaks a network permission or
+      # ML Kit's telemetry upload components back into the merged manifest.
+      - name: Verify zero network permissions
+        run: |
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          APKANALYZER="${ANDROID_HOME}/cmdline-tools/latest/bin/apkanalyzer"
+          if [ ! -x "$APKANALYZER" ]; then
+            APKANALYZER="$(ls "${ANDROID_HOME}"/cmdline-tools/*/bin/apkanalyzer 2>/dev/null | head -n 1)"
+          fi
+          if [ -z "$APKANALYZER" ] || [ ! -x "$APKANALYZER" ]; then
+            echo "::error::apkanalyzer not found under ${ANDROID_HOME}/cmdline-tools"
+            exit 1
+          fi
+          echo "Permissions in $APK:"
+          PERMS="$("$APKANALYZER" manifest permissions "$APK")"
+          echo "$PERMS"
+          if echo "$PERMS" | grep -Eq 'android\.permission\.(INTERNET|ACCESS_NETWORK_STATE)([^A-Z_]|$)'; then
+            echo "::error::Network permission found in the APK (AdMute TV must stay 100% on-device)"
+            exit 1
+          fi
+          MANIFEST="$("$APKANALYZER" manifest print "$APK")"
+          if echo "$MANIFEST" | grep -Eq 'JobInfoSchedulerService|AlarmManagerSchedulerBroadcastReceiver|CctBackendFactory'; then
+            echo "::error::ML Kit telemetry upload components are still in the merged manifest"
+            exit 1
+          fi
+          echo "OK: no INTERNET / ACCESS_NETWORK_STATE and no telemetry upload components."
+
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:

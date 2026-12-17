@@ -13,6 +13,11 @@ android {
         targetSdk = 35
         versionCode = 2
         versionName = "1.1.0"
+
+        // Android TV / Google TV / Shield / Fire TV are all ARM: drop ML Kit's x86 native libs.
+        ndk {
+            abiFilters += listOf("armeabi-v7a", "arm64-v8a")
+        }
     }
 
     buildTypes {

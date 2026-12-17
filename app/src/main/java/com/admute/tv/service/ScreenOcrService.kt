@@ -55,10 +55,17 @@ class ScreenOcrService : Service() {
     private var workerThread: HandlerThread? = null
     private var workerHandler: Handler? = null
 
+    /**
+     * Guards [virtualDisplay], [imageReader] and [recognizer]: the worker thread holds it while it
+     * acquires and copies a frame, and [stopCapture] (main thread) holds it while it releases them,
+     * so a reader can never be closed mid-`acquireLatestImage()` / `copyPixelsFromBuffer()`.
+     */
+    private val captureLock = Any()
+
     private var projection: MediaProjection? = null
-    private var virtualDisplay: VirtualDisplay? = null
-    private var imageReader: ImageReader? = null
-    private var recognizer: TextRecognizer? = null
+    @Volatile private var virtualDisplay: VirtualDisplay? = null
+    @Volatile private var imageReader: ImageReader? = null
+    @Volatile private var recognizer: TextRecognizer? = null
 
     private val inFlight = AtomicBoolean(false)
     @Volatile private var capturing = false
@@ -106,6 +113,9 @@ class ScreenOcrService : Service() {
                 val data = getResultData(intent)
                 if (data == null) {
                     Log.w(TAG, "Missing projection result data")
+                    // Started with startForegroundService(): startForeground() must still be called
+                    // before stopping, or Android 8-14 throws ForegroundServiceDidNotStartInTime.
+                    enterForeground()
                     stopSelf()
                     return START_NOT_STICKY
                 }
@@ -216,21 +226,22 @@ class ScreenOcrService : Service() {
             val w = (screenW * scale).toInt().coerceAtLeast(2)
             val h = (screenH * scale).toInt().coerceAtLeast(2)
 
-            val reader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2)
-            imageReader = reader
+            synchronized(captureLock) {
+                val reader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2)
+                imageReader = reader
 
-            virtualDisplay = mp.createVirtualDisplay(
-                "AdMuteCapture",
-                w, h, dpi,
-                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-                reader.surface,
-                null,
-                handler,
-            )
+                virtualDisplay = mp.createVirtualDisplay(
+                    "AdMuteCapture",
+                    w, h, dpi,
+                    DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                    reader.surface,
+                    null,
+                    handler,
+                )
 
-            recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-
-            capturing = true
+                recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+                capturing = true
+            }
             AdMuteCoordinator.setServiceActive(this, DetectionSource.OCR, true)
             handler.postDelayed(scanTick, MIN_INTERVAL_MS)
         } catch (t: Throwable) {
@@ -243,21 +254,25 @@ class ScreenOcrService : Service() {
         capturing = false
         workerHandler?.removeCallbacksAndMessages(null)
 
-        try { virtualDisplay?.release() } catch (t: Throwable) { Log.w(TAG, "vd release", t) }
-        virtualDisplay = null
+        // Waits (at most one frame copy) for an in-progress capture on the worker thread to finish.
+        synchronized(captureLock) {
+            try { virtualDisplay?.release() } catch (t: Throwable) { Log.w(TAG, "vd release", t) }
+            virtualDisplay = null
 
-        try { imageReader?.setOnImageAvailableListener(null, null) } catch (_: Throwable) {}
-        try { imageReader?.close() } catch (t: Throwable) { Log.w(TAG, "reader close", t) }
-        imageReader = null
+            try { imageReader?.setOnImageAvailableListener(null, null) } catch (_: Throwable) {}
+            try { imageReader?.close() } catch (t: Throwable) { Log.w(TAG, "reader close", t) }
+            imageReader = null
+
+            // Pending ML Kit tasks just fail; their completion listener recycles the bitmap.
+            try { recognizer?.close() } catch (t: Throwable) { Log.w(TAG, "recognizer close", t) }
+            recognizer = null
+        }
 
         projection?.let {
             try { it.unregisterCallback(projectionCallback) } catch (_: Throwable) {}
             try { it.stop() } catch (t: Throwable) { Log.w(TAG, "projection stop", t) }
         }
         projection = null
-
-        try { recognizer?.close() } catch (t: Throwable) { Log.w(TAG, "recognizer close", t) }
-        recognizer = null
 
         workerThread?.quitSafely()
         workerThread = null
@@ -269,29 +284,42 @@ class ScreenOcrService : Service() {
 
     /** Runs on the worker thread. Skips if the previous OCR pass is still running. */
     private fun captureAndRecognize() {
-        val reader = imageReader ?: return
-        val rec = recognizer ?: return
-
         val prefs = AdMuteCoordinator.getPrefs(this)
-        if (!prefs.masterEnabled) {
-            reader.acquireLatestImage()?.close() // keep the reader drained
-            AdMuteCoordinator.reportScan(this, DetectionSource.OCR, MatchResult(false))
+        // While AdMute's own screens are showing, OCR would read our settings / pill / toasts:
+        // never let those count as an ad.
+        val ignoreFrame = !prefs.masterEnabled || AdMuteCoordinator.isAppUiInForeground
+        if (ignoreFrame) {
+            synchronized(captureLock) {
+                if (!capturing) return
+                try { imageReader?.acquireLatestImage()?.close() } catch (_: IllegalStateException) {} // keep the reader drained
+            }
+            AdMuteCoordinator.reportScan(this, DetectionSource.OCR, MatchResult.NO_MATCH)
             return
         }
         if (!inFlight.compareAndSet(false, true)) return
 
         var bitmap: Bitmap? = null
         try {
-            val image = reader.acquireLatestImage()
-            if (image == null) {
+            // Acquire + copy under the lock so stopCapture() cannot close the reader mid-frame.
+            val frame: Pair<Bitmap, TextRecognizer>? = synchronized(captureLock) {
+                val reader = imageReader
+                val r = recognizer
+                val image = if (capturing && reader != null && r != null) reader.acquireLatestImage() else null
+                if (image == null || r == null) {
+                    null
+                } else {
+                    try {
+                        imageToBitmap(image) to r
+                    } finally {
+                        image.close()
+                    }
+                }
+            }
+            if (frame == null) {
                 inFlight.set(false)
                 return
             }
-            val bmp: Bitmap = try {
-                imageToBitmap(image)
-            } finally {
-                image.close()
-            }
+            val (bmp, rec) = frame
             bitmap = bmp
 
             val input = InputImage.fromBitmap(bmp, 0)
@@ -322,6 +350,11 @@ class ScreenOcrService : Service() {
 
     private fun handleResult(visionText: Text, width: Int, height: Int, scanConfig: ScanConfig) {
         if (!capturing) return
+        if (AdMuteCoordinator.isAppUiInForeground) {
+            // AdMute's UI came up while this frame was being recognised.
+            AdMuteCoordinator.reportScan(this, DetectionSource.OCR, MatchResult.NO_MATCH)
+            return
+        }
         val pass = AdMuteCoordinator.newScanPass(this)
         for (block in visionText.textBlocks) {
             val lines = block.lines.filter { line ->

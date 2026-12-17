@@ -73,6 +73,17 @@ class CustomBoxActivity : AppCompatActivity() {
         (if (boxes.isEmpty()) binding.btnAdd else binding.btnAdjust).requestFocus()
     }
 
+    override fun onResume() {
+        super.onResume()
+        // Screen OCR must not read the editor (or the boxes being drawn) as on-screen ad text.
+        AdMuteCoordinator.onAppActivityResumed()
+    }
+
+    override fun onPause() {
+        AdMuteCoordinator.onAppActivityPaused()
+        super.onPause()
+    }
+
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString(STATE_ORIGINAL, CustomBoxCodec.encode(original))

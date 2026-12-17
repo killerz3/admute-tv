@@ -123,6 +123,35 @@ object AdMuteCoordinator {
         }
     }
 
+    /**
+     * Number of AdMute's own activities currently resumed. While any is in the foreground, Screen
+     * OCR must not act on what it reads (it would see our own settings, pill and toasts).
+     */
+    @Volatile private var appUiResumedCount = 0
+
+    /** Call from every AdMute activity's onResume(). */
+    fun onAppActivityResumed() {
+        synchronized(lock) { appUiResumedCount++ }
+    }
+
+    /** Call from every AdMute activity's onPause(). */
+    fun onAppActivityPaused() {
+        synchronized(lock) { appUiResumedCount = (appUiResumedCount - 1).coerceAtLeast(0) }
+    }
+
+    /** True while one of AdMute's own screens is in the foreground. */
+    val isAppUiInForeground: Boolean
+        get() = appUiResumedCount > 0
+
+    /** True when the device reports fixed volume, so Android ignores app volume / mute changes. */
+    fun isVolumeFixed(context: Context): Boolean {
+        val controller = synchronized(lock) {
+            ensureInitLocked(context)
+            audio
+        }
+        return controller.isVolumeFixed
+    }
+
     fun setServiceActive(context: Context, source: DetectionSource, active: Boolean) {
         synchronized(lock) {
             ensureInitLocked(context)
@@ -272,7 +301,10 @@ object AdMuteCoordinator {
         val app = context.applicationContext ?: context
         appContext = app
         prefs = Prefs(app)
-        audio = AudioMuteController(app)
+        audio = AudioMuteController.create(app, prefs.muteRecoveryStore)
+        // A previous process may have died (crash, low-memory kill, force-stop) while it held a
+        // mute: give the user their sound back before anything else happens.
+        if (audio.recoverFromPreviousProcess()) Log.i(TAG, "Restored audio left muted by a previous process")
         applyConfigLocked()
         initialized = true
         publishLocked()

@@ -56,8 +56,11 @@ Using both gives the best coverage: Accessibility is instant and lightweight whe
   - **Lower Volume to 0** (ideal for HDMI-CEC / soundbars where mute behaves inconsistently)
   - **Reduce Volume Only** (drop volume to a configurable % instead of total silence, then restore exact volume when the ad ends)
   - Respects manual mute: if you muted the TV yourself before an ad, AdMute won't unmute over you.
-- **Optional Skip-Mute Floating Overlay**:
-  - Subtle on-screen pill while muted lets you unmute and skip muting for the **current ad break** without immediately re-muting one second later.
+  - Crash-safe: if Android kills AdMute while it is holding a mute, your sound is restored the next time AdMute starts.
+  - **Fixed-volume limitation**: some TVs and streamers that pass audio through HDMI-CEC / ARC to a receiver or soundbar report *fixed volume*, and Android then ignores volume and mute changes from apps. AdMute shows a note on the Audio Action card when your device reports this; there, ads can only be silenced from the soundbar/receiver remote.
+- **Skip Mute for the current ad break**:
+  - **D-pad remotes: just press Volume Up** (or unmute) while an ad is silenced. AdMute treats it as "Skip Mute", keeps the sound on for the rest of that ad break without re-muting a second later, and mutes the next ad break normally. The **Skip Mute** button in the app does the same.
+  - **Optional floating pill** (`Muted · Skip`): a small on-screen indicator while AdMute holds the audio down. It is clickable with a pointer, touch screen, or phone-remote trackpad; on a plain D-pad remote it is a visual indicator only (use Volume Up).
 - **Hysteresis & Debounce**:
   - Configurable unmute hold delay (2s / 3s / 5s / 8s) bridges black frames between back-to-back ads (`Ad 1 of 2` → `Ad 2 of 2`) without audio blasts.
 
@@ -101,6 +104,8 @@ adb connect <tv-ip>:5555
 adb install -r app-debug.apk
 ```
 
+   If an upgrade fails with `INSTALL_FAILED_UPDATE_INCOMPATIBLE`, the installed copy was signed with a different debug key (each CI run, or each machine, can use its own). Run `adb uninstall com.admute.tv` first (this resets AdMute's settings), or keep building locally with the same debug keystore.
+
 3. Launch **AdMute TV** from your Apps row (or *Your Apps & Channels* on Fire TV).
 
 ## Pro tips (ADB)
@@ -122,12 +127,19 @@ Enable the Accessibility detector via ADB on TV ROMs that hide the Accessibility
 ```bash
 EXISTING=$(adb shell settings get secure enabled_accessibility_services | tr -d '\r')
 SVC="com.admute.tv/com.admute.tv.service.AdAccessibilityService"
-NEW_VAL=$( [ -z "$EXISTING" ] || [ "$EXISTING" = "null" ] && echo "$SVC" || echo "${EXISTING}:${SVC}" )
+if [ -z "$EXISTING" ] || [ "$EXISTING" = "null" ]; then
+  NEW_VAL="$SVC"
+elif echo "$EXISTING" | grep -Fq "$SVC"; then
+  NEW_VAL="$EXISTING"
+else
+  NEW_VAL="${EXISTING}:${SVC}"
+fi
 adb shell settings put secure enabled_accessibility_services "$NEW_VAL"
 adb shell settings put secure accessibility_enabled 1
 ```
 
 ## Privacy & License
 
-- **Zero network access**: `AndroidManifest.xml` declares no `INTERNET` permission. All OCR and text scanning runs locally in memory and is discarded immediately.
+- **Zero network access**: the built APK has no `INTERNET` or `ACCESS_NETWORK_STATE` permission. `AndroidManifest.xml` strips the ones ML Kit's telemetry library would merge in (along with its upload scheduler), and CI fails the build if either permission ever reappears. All OCR and text scanning runs locally in memory and is discarded immediately.
+- **Never reads itself**: Screen OCR ignores frames while AdMute's own screens are open, and its toasts / pill never contain the word "ad".
 - **License**: [MIT](LICENSE)

@@ -86,10 +86,17 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        // Screen OCR ignores frames while AdMute's own UI is on screen (no self-muting).
+        AdMuteCoordinator.onAppActivityResumed()
         // The user may have just toggled Accessibility / the overlay permission in system settings,
         // or edited custom boxes. reloadConfig also re-syncs the overlay with the new permission.
         AdMuteCoordinator.reloadConfig(this)
         renderAll()
+    }
+
+    override fun onPause() {
+        AdMuteCoordinator.onAppActivityPaused()
+        super.onPause()
     }
 
     // ---------------------------------------------------------------- actions
@@ -262,13 +269,19 @@ class MainActivity : AppCompatActivity() {
                 MuteMode.REDUCE -> R.string.audio_reduce
             }
         )
-        descAudioAction.text = getString(
+        val desc = getString(
             when (mode) {
                 MuteMode.MUTE -> R.string.audio_mute_desc
                 MuteMode.DUCK -> R.string.audio_duck_desc
                 MuteMode.REDUCE -> R.string.audio_reduce_desc
             }
         )
+        // e.g. HDMI-CEC passthrough: Android ignores app volume changes, so say so honestly.
+        descAudioAction.text = if (AdMuteCoordinator.isVolumeFixed(this@MainActivity)) {
+            desc + "\n" + getString(R.string.audio_fixed_volume_note)
+        } else {
+            desc
+        }
         cardReduceLevel.isVisible = mode == MuteMode.REDUCE
         valueReduceLevel.text = getString(R.string.reduce_level_fmt, prefs.reduceVolumePercent)
     }

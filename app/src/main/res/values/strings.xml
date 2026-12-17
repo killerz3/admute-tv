@@ -83,6 +83,7 @@
     <string name="audio_mute_desc">Silences ads completely. OK to change.</string>
     <string name="audio_duck_desc">For CEC soundbars that ignore mute.</string>
     <string name="audio_reduce_desc">Keeps ads faintly audible at a lower level.</string>
+    <string name="audio_fixed_volume_note">Fixed volume (HDMI-CEC): this TV may ignore volume changes. Use your soundbar remote.</string>
 
     <string name="setting_reduce_level">Reduced Volume Level</string>
     <string name="reduce_level_fmt">%1$d%%</string>
@@ -116,8 +117,8 @@
     <string name="setting_status_toasts">Status Toasts</string>
     <string name="status_toasts_desc">Brief pop-up when audio is muted or restored.</string>
 
-    <string name="overlay_muted">Ad Muted · Skip</string>
-    <string name="overlay_reduced">Vol Reduced · Skip</string>
+    <string name="overlay_muted">Muted · Skip</string>
+    <string name="overlay_reduced">Quiet · Skip</string>
     <string name="overlay_skip_cd">Skip mute for this ad break</string>
 
     <string name="setting_strict">\"Ad\" Word Match</string>
@@ -145,7 +146,6 @@
     <string name="btn_add">Add</string>
     <string name="btn_save">Save</string>
     <string name="btn_cancel">Cancel</string>
-    <string name="btn_clear">Clear</string>
 
     <!-- Negative Words & Phrases (Never Mute) -->
     <string name="setting_negative">Negative Words &amp; Phrases</string>
@@ -197,7 +197,6 @@
     <string name="editor_status_empty">0 boxes</string>
     <string name="editor_mode_move">MOVE</string>
     <string name="editor_mode_resize">RESIZE</string>
-    <string name="editor_mode_select">Selected</string>
     <string name="editor_box_label_fmt">Box %1$d</string>
     <string name="editor_subtitle_zone">Subtitles</string>
     <string name="editor_safe_area">Title-safe area</string>

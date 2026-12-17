@@ -131,6 +131,49 @@ class Prefs(context: Context) {
         get() = IgnoreRules.Scope.fromName(sp.getString(KEY_IGNORE_SCOPE, null)) ?: IgnoreRules.Scope.DEFAULT
         set(value) = sp.edit().putString(KEY_IGNORE_SCOPE, value.name).apply()
 
+    /**
+     * Crash-recovery record of the mute AdMute is holding right now (see [MuteRecoveryStore]).
+     * Written with commit() so it is on disk before the process could be killed mid-ad.
+     */
+    val muteRecoveryStore: MuteRecoveryStore = object : MuteRecoveryStore {
+        override fun save(state: MuteRecoveryState) {
+            sp.edit()
+                .putString(KEY_ACTIVE_MUTE_MODE, state.mode.name)
+                .putInt(KEY_SAVED_MUTE_VOLUME, state.savedVolume)
+                .putInt(KEY_APPLIED_MUTE_VOLUME, state.appliedVolume)
+                .putBoolean(KEY_MUTE_CONFIRMED, state.muteConfirmed)
+                .commit()
+        }
+
+        override fun load(): MuteRecoveryState? {
+            val mode = try {
+                MuteMode.fromName(sp.getString(KEY_ACTIVE_MUTE_MODE, null))
+            } catch (_: ClassCastException) {
+                null
+            } ?: return null
+            return try {
+                MuteRecoveryState(
+                    mode = mode,
+                    savedVolume = sp.getInt(KEY_SAVED_MUTE_VOLUME, 0),
+                    appliedVolume = sp.getInt(KEY_APPLIED_MUTE_VOLUME, -1),
+                    muteConfirmed = sp.getBoolean(KEY_MUTE_CONFIRMED, false)
+                )
+            } catch (_: ClassCastException) {
+                null
+            }
+        }
+
+        override fun clear() {
+            if (!sp.contains(KEY_ACTIVE_MUTE_MODE)) return
+            sp.edit()
+                .remove(KEY_ACTIVE_MUTE_MODE)
+                .remove(KEY_SAVED_MUTE_VOLUME)
+                .remove(KEY_APPLIED_MUTE_VOLUME)
+                .remove(KEY_MUTE_CONFIRMED)
+                .commit()
+        }
+    }
+
     private fun readStringSet(key: String): Set<String> {
         // Copy: the set returned by getStringSet must never be modified or kept.
         val stored: Set<String>? = try {
@@ -170,6 +213,10 @@ class Prefs(context: Context) {
         private const val KEY_REDUCE_PERCENT = "reduce_volume_percent"
         private const val KEY_SKIP_OVERLAY = "skip_overlay_enabled"
         private const val KEY_OVERLAY_POSITION = "overlay_position"
+        private const val KEY_ACTIVE_MUTE_MODE = "active_mute_mode"
+        private const val KEY_SAVED_MUTE_VOLUME = "saved_mute_volume"
+        private const val KEY_APPLIED_MUTE_VOLUME = "applied_mute_volume"
+        private const val KEY_MUTE_CONFIRMED = "mute_confirmed"
 
         const val DEFAULT_SCAN_INTERVAL_MS = 1200L
         const val MIN_SCAN_INTERVAL_MS = 500L

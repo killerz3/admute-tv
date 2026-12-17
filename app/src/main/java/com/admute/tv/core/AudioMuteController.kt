@@ -18,13 +18,17 @@ import android.widget.Toast
  * [userOverrode] reports when the user has turned the sound back up (volume up / unmute) during
  * an ad we silenced, so the coordinator can treat it like "Skip Mute".
  *
+ * Every mute we apply is mirrored into [store] and cleared again when released, so
+ * [recoverFromPreviousProcess] can restore audio left silenced by a process that was killed.
+ *
  * All public methods are thread-safe.
  */
-class AudioMuteController(context: Context) {
+class AudioMuteController(
+    private val backend: AudioBackend,
+    private val store: MuteRecoveryStore = MuteRecoveryStore.None,
+    private val notify: (String) -> Unit = {}
+) {
 
-    private val appContext: Context = context.applicationContext ?: context
-    private val audioManager: AudioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-    private val mainHandler = Handler(Looper.getMainLooper())
     private val lock = Any()
 
     /** Mode we are currently applying, or null when we have not silenced anything. */
@@ -34,12 +38,26 @@ class AudioMuteController(context: Context) {
     /** Volume we set (DUCK / REDUCE), or -1 when unknown / not applicable. */
     private var appliedVolume: Int = -1
 
-    /** MUTE mode: whether the stream reported muted right after we muted it. */
+    /**
+     * MUTE mode: whether the stream reported muted right after we muted it. Some TV ROMs never
+     * report a muted stream, so when this is false we cannot trust `isStreamMute()` at all.
+     */
     private var muteConfirmed = false
 
     /** The mode currently applied by us, or null. */
     val currentMode: MuteMode?
         get() = synchronized(lock) { activeMode }
+
+    /**
+     * True when the device reports fixed volume (typically HDMI-CEC passthrough to a receiver or
+     * soundbar). Android then ignores volume / mute changes from apps, so AdMute cannot silence ads.
+     */
+    val isVolumeFixed: Boolean
+        get() = try {
+            backend.isVolumeFixed()
+        } catch (e: RuntimeException) {
+            false
+        }
 
     /** Returns true if audio was actually changed (and will be restored by [unmute]). */
     fun mute(mode: MuteMode, reducePercent: Int = VolumeMath.DEFAULT_REDUCE_PERCENT, showToast: Boolean = false): Boolean {
@@ -47,47 +65,50 @@ class AudioMuteController(context: Context) {
         synchronized(lock) {
             if (activeMode != null) return false // already holding a mute we created
 
-            if (isUserMuted()) return false // user muted manually: leave it alone, and never undo it
-
             try {
+                if (isUserMuted()) return false // user muted manually: leave it alone, and never undo it
+
                 when (mode) {
                     MuteMode.MUTE -> {
-                        audioManager.adjustStreamVolume(STREAM, AudioManager.ADJUST_MUTE, 0)
-                        muteConfirmed = audioManager.isStreamMute(STREAM)
+                        backend.mute()
+                        muteConfirmed = backend.isMuted()
                         appliedVolume = -1
                         applied = true
                     }
                     MuteMode.DUCK -> {
-                        savedVolume = audioManager.getStreamVolume(STREAM)
-                        audioManager.setStreamVolume(STREAM, 0, 0)
-                        appliedVolume = audioManager.getStreamVolume(STREAM)
+                        savedVolume = backend.volume()
+                        backend.setVolume(0)
+                        appliedVolume = backend.volume()
                         applied = true
                     }
                     MuteMode.REDUCE -> {
-                        val current = audioManager.getStreamVolume(STREAM)
-                        val max = audioManager.getStreamMaxVolume(STREAM)
+                        val current = backend.volume()
+                        val max = backend.maxVolume()
                         val target = VolumeMath.calculateReducedVolume(current, max, reducePercent)
                         if (target in 1 until current) {
                             savedVolume = current
-                            audioManager.setStreamVolume(STREAM, target, 0)
-                            appliedVolume = audioManager.getStreamVolume(STREAM)
+                            backend.setVolume(target)
+                            appliedVolume = backend.volume()
                             applied = true
                         }
                         // Volume 1: nothing quieter than "faint" is possible without muting; leave it.
                     }
                 }
-                if (applied) activeMode = mode
+                if (applied) {
+                    activeMode = mode
+                    persistLocked(mode)
+                } else {
+                    clearLocked()
+                }
             } catch (e: SecurityException) {
-                Log.w(TAG, "Not allowed to change volume", e)
+                warn("Not allowed to change volume", e)
                 applied = false
             } catch (e: RuntimeException) {
-                Log.w(TAG, "Failed to mute", e)
+                warn("Failed to mute", e)
                 applied = false
             }
         }
-        if (applied && showToast) {
-            toast(if (mode == MuteMode.REDUCE) "AdMute: ad detected, volume reduced" else "AdMute: ad detected, audio muted")
-        }
+        if (applied && showToast) notify(if (mode == MuteMode.REDUCE) MSG_LOWERED else MSG_SILENCED)
         return applied
     }
 
@@ -95,35 +116,31 @@ class AudioMuteController(context: Context) {
         var restored = false
         synchronized(lock) {
             val mode = activeMode ?: return // nothing of ours to undo
-            activeMode = null
-
-            try {
-                when (mode) {
-                    MuteMode.MUTE -> {
-                        // If the user already unmuted (or re-muted and unmuted) there is nothing to do.
-                        if (audioManager.isStreamMute(STREAM)) {
-                            audioManager.adjustStreamVolume(STREAM, AudioManager.ADJUST_UNMUTE, 0)
-                        }
-                        restored = true
-                    }
-                    MuteMode.DUCK, MuteMode.REDUCE -> {
-                        // Restore only if still at the volume we set; otherwise the user changed it.
-                        val now = audioManager.getStreamVolume(STREAM)
-                        if (now == appliedVolume && savedVolume > now) {
-                            audioManager.setStreamVolume(STREAM, savedVolume, 0)
-                            restored = true
-                        }
-                    }
-                }
-            } catch (e: SecurityException) {
-                Log.w(TAG, "Not allowed to change volume", e)
-            } catch (e: RuntimeException) {
-                Log.w(TAG, "Failed to unmute", e)
-            } finally {
-                clearLocked()
-            }
+            restored = restoreLocked(mode)
         }
-        if (restored && showToast) toast("AdMute: ad over, audio restored")
+        if (restored && showToast) notify(MSG_RESTORED)
+    }
+
+    /**
+     * Restores audio silenced by an earlier process of this app that died while holding a mute
+     * (crash, low-memory kill, force-stop). Uses the same rules as [unmute]: a user change made
+     * since then is respected. Returns true if a leftover mute was found (and released).
+     */
+    fun recoverFromPreviousProcess(): Boolean {
+        synchronized(lock) {
+            if (activeMode != null) return false // this process already holds a mute
+            val leftover = try {
+                store.load()
+            } catch (e: RuntimeException) {
+                warn("Failed to read mute recovery state", e)
+                null
+            } ?: return false
+            savedVolume = leftover.savedVolume
+            appliedVolume = leftover.appliedVolume
+            muteConfirmed = leftover.muteConfirmed
+            restoreLocked(leftover.mode)
+            return true
+        }
     }
 
     /**
@@ -138,12 +155,12 @@ class AudioMuteController(context: Context) {
                 when (mode) {
                     // Only trust isStreamMute if it reported our mute in the first place
                     // (some TV ROMs never report a muted stream).
-                    MuteMode.MUTE -> muteConfirmed && !audioManager.isStreamMute(STREAM)
+                    MuteMode.MUTE -> muteConfirmed && !backend.isMuted()
                     MuteMode.DUCK, MuteMode.REDUCE ->
-                        VolumeMath.isUserVolumeUp(appliedVolume, audioManager.getStreamVolume(STREAM))
+                        VolumeMath.isUserVolumeUp(appliedVolume, backend.volume())
                 }
             } catch (e: RuntimeException) {
-                Log.w(TAG, "Failed to read volume", e)
+                warn("Failed to read volume", e)
                 false
             }
             if (overrode) {
@@ -154,21 +171,83 @@ class AudioMuteController(context: Context) {
         }
     }
 
+    /** Undoes [mode] (call with [lock] held). Always drops our hold and the persisted state. */
+    private fun restoreLocked(mode: MuteMode): Boolean {
+        activeMode = null
+        var restored = false
+        try {
+            when (mode) {
+                MuteMode.MUTE -> {
+                    // Unmute unless the stream reliably reports that the user already unmuted it.
+                    // If our mute was never confirmed (ROMs where isStreamMute() is always false),
+                    // always send ADJUST_UNMUTE, or the TV could stay muted forever.
+                    if (!muteConfirmed || backend.isMuted()) backend.unmute()
+                    restored = true
+                }
+                MuteMode.DUCK, MuteMode.REDUCE -> {
+                    // Restore only if still at the volume we set; otherwise the user changed it.
+                    val now = backend.volume()
+                    if (now == appliedVolume && savedVolume > now) {
+                        backend.setVolume(savedVolume)
+                        restored = true
+                    }
+                }
+            }
+        } catch (e: SecurityException) {
+            warn("Not allowed to change volume", e)
+        } catch (e: RuntimeException) {
+            warn("Failed to unmute", e)
+        } finally {
+            clearLocked()
+        }
+        return restored
+    }
+
+    private fun persistLocked(mode: MuteMode) {
+        try {
+            store.save(MuteRecoveryState(mode, savedVolume, appliedVolume, muteConfirmed))
+        } catch (e: RuntimeException) {
+            warn("Failed to persist mute recovery state", e)
+        }
+    }
+
     private fun clearLocked() {
         savedVolume = 0
         appliedVolume = -1
         muteConfirmed = false
+        try {
+            store.clear()
+        } catch (e: RuntimeException) {
+            warn("Failed to clear mute recovery state", e)
+        }
     }
 
-    private fun isUserMuted(): Boolean =
-        audioManager.isStreamMute(STREAM) || audioManager.getStreamVolume(STREAM) == 0
+    private fun isUserMuted(): Boolean = backend.isMuted() || backend.volume() == 0
 
-    private fun toast(message: String) {
-        mainHandler.post { Toast.makeText(appContext, message, Toast.LENGTH_SHORT).show() }
+    private fun warn(message: String, e: Throwable) {
+        try {
+            Log.w(TAG, message, e)
+        } catch (_: RuntimeException) {
+            // android.util.Log is a stub in plain JVM unit tests.
+        }
     }
 
-    private companion object {
-        const val TAG = "AudioMuteController"
-        const val STREAM = AudioManager.STREAM_MUSIC
+    companion object {
+        private const val TAG = "AudioMuteController"
+
+        // Status toasts never say "ad": Screen OCR must not be able to read them as an ad label.
+        const val MSG_SILENCED = "Silenced"
+        const val MSG_LOWERED = "Volume lowered"
+        const val MSG_RESTORED = "Sound restored"
+
+        /** Controller over the device's real [AudioManager], toasting on the main thread. */
+        fun create(context: Context, store: MuteRecoveryStore): AudioMuteController {
+            val app = context.applicationContext ?: context
+            val audioManager = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val mainHandler = Handler(Looper.getMainLooper())
+            return AudioMuteController(SystemAudioBackend(audioManager), store) { message ->
+                mainHandler.post { Toast.makeText(app, message, Toast.LENGTH_SHORT).show() }
+            }
+        }
     }
 }

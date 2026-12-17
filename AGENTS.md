@@ -86,6 +86,17 @@ If `adb devices` shows `unauthorized`, **ASK** the user to click **Allow** on th
 adb -s <TV_IP>:5555 install -r <PATH_TO_APK>
 ```
 
+If the upgrade fails with `INSTALL_FAILED_UPDATE_INCOMPATIBLE`, the installed copy was signed
+with a different debug key (CI runs and different machines can use different debug keystores).
+**ASK** before uninstalling, since it resets AdMute's settings, then:
+
+```bash
+adb -s <TV_IP>:5555 uninstall com.admute.tv
+adb -s <TV_IP>:5555 install <PATH_TO_APK>
+```
+
+(Or keep building locally with the same debug keystore.)
+
 Verify installation:
 
 ```bash
@@ -120,7 +131,7 @@ adb -s <TV_IP>:5555 shell settings put secure accessibility_enabled 1
 adb -s <TV_IP>:5555 shell appops set com.admute.tv PROJECT_MEDIA allow
 ```
 
-3. **Allow optional Skip-Mute Floating Overlay** (only needed if the user wants the floating on-screen "Skip Mute" pill):
+3. **Allow optional Skip-Mute Floating Overlay** (only needed if the user wants the floating on-screen "Skip Mute" pill; it is clickable with a pointer / touch / phone-remote trackpad, while D-pad users skip by pressing Volume Up):
 
 ```bash
 adb -s <TV_IP>:5555 shell appops set com.admute.tv SYSTEM_ALERT_WINDOW allow
@@ -140,4 +151,8 @@ Confirm with the user that **AdMute TV** opened on their TV showing **Listening*
 - **Scan Mode**: Corners Only, Full Screen, or **Custom Boxes** (D-pad full-screen box editor)
 - **Mute Words & Ignore Rules**: Custom mute words + negative words and negative full phrases
 - **Audio Action**: Full Mute, Lower to 0 (CEC/Soundbar), or **Reduce Volume** (customizable %)
-- **Skip-Mute Overlay**: Optional floating pill to unmute the current ad break without re-muting
+- **Skip Mute**: press **Volume Up** on the remote during a silenced ad to keep sound on for the rest of that ad break; the optional floating pill is clickable with a pointer / touch / phone-remote trackpad and is otherwise a visual indicator
+
+If the Audio Action card says the TV reports **fixed volume** (common with HDMI-CEC passthrough
+to a soundbar/receiver), tell the user Android ignores app volume changes there, so AdMute
+cannot silence ads on that output.
