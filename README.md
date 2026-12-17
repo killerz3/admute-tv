@@ -93,10 +93,10 @@ Open [**Releases**](https://github.com/killerz3/admute-tv/releases/latest) and d
 
 | APK | Size | For |
 |---|---|---|
-| `admute-tv-<version>-arm64-v8a.apk` | ~6–8 MB | Nvidia Shield, Google TV Streamer, newer 4K TVs |
-| `admute-tv-<version>-armeabi-v7a.apk` | ~5–6 MB | Chromecast with Google TV, Fire TV Stick, Mi Box, budget TV sticks |
-| `admute-tv-<version>-x86_64.apk` | ~7–9 MB | Android TV emulators / x86 boxes |
-| `admute-tv-<version>-universal.apk` | ~10–12 MB | Works on every TV if you're not sure |
+| `admute-tv-<version>-arm64-v8a.apk` | ~7.6 MB | Nvidia Shield, Google TV Streamer, newer 4K TVs |
+| `admute-tv-<version>-armeabi-v7a.apk` | ~6.7 MB | Chromecast with Google TV, Fire TV Stick, Mi Box, budget TV sticks |
+| `admute-tv-<version>-x86_64.apk` | ~7.6 MB | Android TV emulators / x86 boxes |
+| `admute-tv-<version>-universal.apk` | ~20 MB | Works on every TV if you're not sure |
 
 Not sure? `adb shell getprop ro.product.cpu.abi` prints your TV's ABI, or just grab **universal**. Every release APK is built by GitHub Actions with all unit tests passing, shrunk with R8, and verified to contain **zero network permissions**; the release notes list each file's SHA-256.
 
