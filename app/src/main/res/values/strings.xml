@@ -213,6 +213,7 @@
     <string name="toast_custom_needs_boxes">Custom Boxes selected. Open Edit Custom Boxes to draw one.</string>
 
     <!-- Toasts -->
+    <string name="toast_a11y_settings_guidance">Opened Settings. Go to Device Preferences → Accessibility → Services → AdMute TV and turn it on.</string>
     <string name="toast_a11y_unavailable">Can\'t open Accessibility settings on this TV. Enable it with ADB — see the README.</string>
     <string name="toast_capture_unavailable">Screen capture isn\'t available on this device.</string>
     <string name="toast_capture_denied">Screen capture permission was not granted.</string>

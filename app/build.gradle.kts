@@ -11,8 +11,8 @@ android {
         applicationId = "com.admute.tv"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.1.1"
+        versionCode = 4
+        versionName = "1.1.2"
         // No ndk.abiFilters here: AGP rejects combining them with splits.abi below.
     }
 

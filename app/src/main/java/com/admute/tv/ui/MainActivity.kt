@@ -10,7 +10,6 @@ import android.net.Uri
 import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Bundle
-import android.provider.Settings
 import android.view.View
 import android.widget.TextView
 import android.widget.Toast
@@ -31,6 +30,7 @@ import com.admute.tv.core.MuteWords
 import com.admute.tv.core.OverlayPosition
 import com.admute.tv.core.Prefs
 import com.admute.tv.core.ScanMode
+import com.admute.tv.core.SettingsIntentResolver
 import com.admute.tv.core.VolumeMath
 import com.admute.tv.databinding.ActivityMainBinding
 import com.admute.tv.service.AdAccessibilityService
@@ -150,15 +150,15 @@ class MainActivity : AppCompatActivity() {
         cardStatusToasts.setOnClickListener { edit { showStatusToast = !showStatusToast } }
     }
 
-    /** Opens "Display over other apps"; many TV ROMs hide it, so fall back to the ADB hint. */
+    /**
+     * Opens "Display over other apps". Stub targets are skipped; when nothing real is reachable
+     * (many TV ROMs hide it), show the ADB command instead.
+     */
     private fun requestOverlayPermission() {
-        val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
-        try {
-            startActivity(intent)
+        val result = launchSettings(SettingsIntentResolver.overlayCandidates(packageName))
+        if (result is SettingsIntentResolver.Result.Open) {
             toast(R.string.toast_overlay_permission, Toast.LENGTH_LONG)
-        } catch (_: ActivityNotFoundException) {
-            toast(R.string.toast_overlay_unavailable, Toast.LENGTH_LONG)
-        } catch (_: SecurityException) {
+        } else {
             toast(R.string.toast_overlay_unavailable, Toast.LENGTH_LONG)
         }
     }
@@ -172,15 +172,59 @@ class MainActivity : AppCompatActivity() {
 
     private fun prefs(): Prefs = AdMuteCoordinator.getPrefs(this)
 
+    /**
+     * Opens Accessibility settings. On Android TV 11+ the standard action can resolve to Google's
+     * `frameworkpackagestubs` placeholder, which flashes and closes, so stubs are skipped and the
+     * TV-specific OEM link or the Settings home (with navigation guidance) are tried next.
+     */
     private fun openAccessibilitySettings() {
-        try {
-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-        } catch (_: ActivityNotFoundException) {
-            toast(R.string.toast_a11y_unavailable, Toast.LENGTH_LONG)
-        } catch (_: SecurityException) {
-            toast(R.string.toast_a11y_unavailable, Toast.LENGTH_LONG)
+        when (val result = launchSettings(SettingsIntentResolver.accessibilityCandidates())) {
+            is SettingsIntentResolver.Result.Open ->
+                if (result.fallbackGuidance) toast(R.string.toast_a11y_settings_guidance, Toast.LENGTH_LONG)
+            SettingsIntentResolver.Result.Unavailable ->
+                toast(R.string.toast_a11y_unavailable, Toast.LENGTH_LONG)
         }
     }
+
+    /** Launches the first candidate that resolves to a real activity and starts without error. */
+    private fun launchSettings(
+        candidates: List<SettingsIntentResolver.Candidate>,
+    ): SettingsIntentResolver.Result = SettingsIntentResolver.launchFirst(
+        candidates,
+        resolver = ::resolveSettingsTarget,
+        launch = { spec ->
+            try {
+                startActivity(spec.toIntent())
+                true
+            } catch (_: ActivityNotFoundException) {
+                false
+            } catch (_: SecurityException) {
+                false
+            }
+        },
+    )
+
+    private fun resolveSettingsTarget(spec: SettingsIntentResolver.IntentSpec): SettingsIntentResolver.ResolvedTarget? {
+        val intent = spec.toIntent()
+        val info = try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                packageManager.resolveActivity(
+                    intent,
+                    PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong()),
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)
+            }
+        } catch (_: RuntimeException) {
+            null
+        }
+        val activity = info?.activityInfo ?: return null
+        return SettingsIntentResolver.ResolvedTarget(activity.packageName, activity.name, activity.exported)
+    }
+
+    private fun SettingsIntentResolver.IntentSpec.toIntent(): Intent =
+        if (dataUri != null) Intent(action, Uri.parse(dataUri)) else Intent(action)
 
     private fun onOcrCardClicked() {
         if (AdMuteCoordinator.status.value.ocrActive) {
