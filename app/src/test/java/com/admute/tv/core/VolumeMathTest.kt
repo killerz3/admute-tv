@@ -30,8 +30,29 @@ class VolumeMathTest {
     }
 
     @Test
+    fun zeroPercentLowersToZero() {
+        assertEquals(0, reduce(100, pct = 0))
+        assertEquals(0, reduce(15, 15, 0))
+        assertEquals(0, reduce(1, 15, 0))
+        assertEquals(0, reduce(0, 15, 0))
+        assertEquals(0, reduce(100, 100, -10)) // below range -> 0%
+    }
+
+    @Test
+    fun sliderStopsAreZeroToFiftyInFives() {
+        assertEquals(listOf(0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50), VolumeMath.REDUCE_PERCENT_OPTIONS.toList())
+        // Stepped values at 100 steps are exact; at 15 steps they round.
+        for (pct in VolumeMath.REDUCE_PERCENT_OPTIONS) assertEquals(pct, reduce(100, pct = pct))
+        assertEquals(1, reduce(15, 15, 5)) // 0.75 -> 1
+        assertEquals(2, reduce(15, 15, 15)) // 2.25 -> 2
+        assertEquals(4, reduce(15, 15, 25)) // 3.75 -> 4
+        assertEquals(6, reduce(15, 15, 40))
+        assertEquals(7, reduce(15, 15, 45)) // 6.75 -> 7
+    }
+
+    @Test
     fun neverSilentAndAlwaysQuieter() {
-        for (pct in VolumeMath.REDUCE_PERCENT_OPTIONS) {
+        for (pct in VolumeMath.REDUCE_PERCENT_OPTIONS.filter { it > 0 }) {
             for (cur in 2..100) {
                 val r = reduce(cur, pct = pct)
                 assertTrue("cur=$cur pct=$pct -> $r", r in 1 until cur)
@@ -44,7 +65,7 @@ class VolumeMathTest {
         assertEquals(0, reduce(0, pct = 20))
         assertEquals(1, reduce(1, pct = 20))
         assertEquals(1, reduce(2, pct = 50))
-        assertEquals(1, reduce(2, pct = 90))
+        assertEquals(1, reduce(2, pct = 50))
     }
 
     @Test
@@ -53,21 +74,34 @@ class VolumeMathTest {
         assertEquals(20, reduce(250, 100, 20)) // current above max -> max
         assertEquals(0, reduce(-5, 100, 20))
         assertEquals(10, reduce(50, 0, 20)) // unknown max: no clamp
-        assertEquals(1, reduce(100, 100, 0)) // pct below min -> 1%
-        assertEquals(90, reduce(100, 100, 150)) // pct above max -> 90%
+        assertEquals(0, reduce(100, 100, 0)) // 0% -> volume 0
+        assertEquals(50, reduce(100, 100, 150)) // pct above max -> 50%
     }
 
     @Test
     fun sanitizeAndCyclePercent() {
         assertEquals(20, VolumeMath.sanitizePercent(20))
-        assertEquals(VolumeMath.DEFAULT_REDUCE_PERCENT, VolumeMath.sanitizePercent(0))
+        assertEquals(0, VolumeMath.sanitizePercent(0))
+        assertEquals(50, VolumeMath.sanitizePercent(50))
+        assertEquals(10, VolumeMath.sanitizePercent(12)) // snaps to the nearest 5%
+        assertEquals(15, VolumeMath.sanitizePercent(13))
+        assertEquals(VolumeMath.DEFAULT_REDUCE_PERCENT, VolumeMath.sanitizePercent(-1))
         assertEquals(VolumeMath.DEFAULT_REDUCE_PERCENT, VolumeMath.sanitizePercent(95))
-        assertEquals(20, VolumeMath.nextPercent(10))
-        assertEquals(30, VolumeMath.nextPercent(20))
-        assertEquals(50, VolumeMath.nextPercent(30))
-        assertEquals(10, VolumeMath.nextPercent(50))
-        assertEquals(10, VolumeMath.nextPercent(42)) // unknown -> first option
+        // Legacy v1.1 choices (10 / 20 / 30 / 50) load unchanged.
+        for (legacy in intArrayOf(10, 20, 30, 50)) assertEquals(legacy, VolumeMath.sanitizePercent(legacy))
+        assertEquals(5, VolumeMath.nextPercent(0))
+        assertEquals(25, VolumeMath.nextPercent(20))
+        assertEquals(0, VolumeMath.nextPercent(50)) // wraps
         assertTrue(VolumeMath.DEFAULT_REDUCE_PERCENT in VolumeMath.REDUCE_PERCENT_OPTIONS)
+    }
+
+    @Test
+    fun stepPercentClampsWithoutWrapping() {
+        assertEquals(25, VolumeMath.stepPercent(20, 1))
+        assertEquals(15, VolumeMath.stepPercent(20, -1))
+        assertEquals(0, VolumeMath.stepPercent(0, -1))
+        assertEquals(50, VolumeMath.stepPercent(50, 1))
+        assertEquals(50, VolumeMath.stepPercent(5, 20))
     }
 
     @Test
@@ -79,11 +113,12 @@ class VolumeMathTest {
     }
 
     @Test
-    fun muteModeCyclesMuteDuckReduce() {
-        assertEquals(MuteMode.DUCK, MuteMode.MUTE.next())
-        assertEquals(MuteMode.REDUCE, MuteMode.DUCK.next())
+    fun muteModeTogglesMuteReduceAndMapsLegacyName() {
+        assertEquals(listOf(MuteMode.MUTE, MuteMode.REDUCE), MuteMode.values().toList())
+        assertEquals(MuteMode.REDUCE, MuteMode.MUTE.next())
         assertEquals(MuteMode.MUTE, MuteMode.REDUCE.next())
-        assertEquals(MuteMode.DUCK, MuteMode.fromName("DUCK")) // legacy stored value
+        assertEquals(MuteMode.REDUCE, MuteMode.fromName("DUCK")) // legacy "lower to 0" -> Reduce (0%)
+        assertEquals(MuteMode.MUTE, MuteMode.fromName("MUTE"))
         assertEquals(null, MuteMode.fromName("LOWER"))
     }
 

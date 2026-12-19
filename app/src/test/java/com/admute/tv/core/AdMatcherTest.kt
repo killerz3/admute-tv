@@ -423,7 +423,7 @@ class AdMatcherTest {
 
     @Test
     fun negativePhraseBeatsStandaloneAdLine() {
-        // OCR / a11y often split a title over lines: "Ad" alone would otherwise mute.
+        // Accessibility nodes often split a title over lines: "Ad" alone would otherwise mute.
         assertSuppressed("Ad\nAstra", "ad astra")
         assertSuppressed("Watch AD ASTRA tonight", "ad astra")
     }

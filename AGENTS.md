@@ -14,19 +14,21 @@ Three rules that override anything else you infer:
 1. **Never overwrite existing Accessibility services.** Always read
    `enabled_accessibility_services` first and append our component with `:` so
    the user's existing services keep working.
-2. **Never install an unverified APK.** Either download the matching APK from the
+2. **Never install an unverified APK.** Either download the APK from the
    latest GitHub Release of `killerz3/admute-tv` (built and network-permission-verified
    by CI; preferred when Android SDK isn't local) or build locally with Gradle,
    JDK 17 and the Android SDK (compileSdk 35).
 3. **Never change TV permissions the user didn't approve.** Enabling
-   Accessibility, persistent screen capture (`PROJECT_MEDIA`), and optional
+   Accessibility, Notification access (for the Media Session detector), and the optional
    Skip-Mute overlay (`SYSTEM_ALERT_WINDOW`) each require a clear yes.
 
 What you are installing: **AdMute TV** (`com.admute.tv`), an open-source,
 100% on-device Android TV app that automatically mutes or lowers volume when
-streaming ads appear, using Accessibility text scanning + offline ML Kit OCR,
-with D-pad Custom Scan Boxes, Custom Mute Words, Negative Ignore Words/Phrases,
-and an optional Skip-Mute overlay.
+streaming ads appear, using a zero-CPU **Media Session detector** (YouTube TV: ads play
+with seek disabled) plus **Accessibility** text scanning, with **Auto-Skip** for "Skip Ad"
+buttons, D-pad Custom Scan Boxes, Custom Mute Words, Negative Ignore Words/Phrases, and an
+optional Skip-Mute overlay, plus per-app Monitored Apps, Recent Activity, a 2s Test Mute and Pause for 30 min. It ships as **one small universal APK** (no native code) that runs
+on every Android TV CPU.
 
 ---
 
@@ -40,32 +42,11 @@ and an optional Skip-Mute overlay.
 
 ---
 
-## Phase 1 — Get the right APK for the TV's CPU (AUTO)
+## Phase 1 — Get the APK (AUTO)
 
-Releases ship four small, R8-shrunk APKs (all signed, all verified by CI to have zero network
-permissions):
-
-| Asset | For |
-|---|---|
-| `admute-tv-<TAG>-arm64-v8a.apk` | Nvidia Shield, Google TV Streamer, newer 4K TVs |
-| `admute-tv-<TAG>-armeabi-v7a.apk` | Chromecast with Google TV, Fire TV Stick, Mi Box, budget sticks |
-| `admute-tv-<TAG>-x86_64.apk` | Android TV emulators / x86 boxes |
-| `admute-tv-<TAG>-universal.apk` | Any TV (fallback when unsure) |
-
-Pick the ABI from the TV itself. If you are already connected (Phase 2 steps 1–2), read it now;
-otherwise use `universal`, or come back after connecting:
-
-```bash
-ABI=$(adb -s <TV_IP>:5555 shell getprop ro.product.cpu.abi 2>/dev/null | tr -d '\r')
-case "$ABI" in
-  arm64-v8a|armeabi-v7a|x86_64) ;;
-  *) ABI=universal ;;   # unknown, x86, or not connected yet
-esac
-echo "Using ABI: $ABI"
-```
-
-Note: many 64-bit TV chips run a 32-bit Android userspace and report `armeabi-v7a`; that is
-expected, so trust `ro.product.cpu.abi` rather than the chip name.
+Since v1.2.0 each release ships **one small, R8-shrunk universal APK**, `admute-tv-<TAG>.apk`
+(signed, verified by CI to have zero network permissions). It has no native libraries, so the same
+file runs on ARM32 (`armeabi-v7a`), ARM64 (`arm64-v8a`) and x86_64 TVs: there is no ABI to pick.
 
 ### Option A: Download from the latest GitHub Release (fastest, no Android SDK needed)
 
@@ -73,14 +54,14 @@ expected, so trust `ro.product.cpu.abi` rather than the chip name.
 mkdir -p /tmp/admute-tv-apk
 TAG=$(gh release view --repo killerz3/admute-tv --json tagName --jq .tagName)
 gh release download "$TAG" --repo killerz3/admute-tv \
-  --pattern "admute-tv-${TAG}-${ABI}.apk" --dir /tmp/admute-tv-apk --clobber
-APK=/tmp/admute-tv-apk/admute-tv-${TAG}-${ABI}.apk
+  --pattern "admute-tv-${TAG}.apk" --dir /tmp/admute-tv-apk --clobber
+APK=/tmp/admute-tv-apk/admute-tv-${TAG}.apk
 ls -lh "$APK"
 ```
 
-If that pattern matches nothing (an older release), fall back to `--pattern 'admute-tv-*-universal.apk'`
-and then to `--pattern '*.apk'`. You can also cross-check the file against the SHA-256 table in the
-release notes (`sha256sum "$APK"`).
+If that pattern matches nothing (a pre-1.2.0 release with per-ABI files), fall back to
+`--pattern 'admute-tv-*-universal.apk'` and then to `--pattern '*.apk'`. You can also cross-check
+the file against the SHA-256 in the release notes (`sha256sum "$APK"`).
 
 ### Option B: Build locally (macOS, Windows, or x86_64 Linux with JDK 17 + Android SDK)
 
@@ -89,11 +70,11 @@ git clone https://github.com/killerz3/admute-tv ~/admute-tv
 cd ~/admute-tv
 gradle testDebugUnitTest assembleRelease
 ls -lh app/build/outputs/apk/release/
-APK=app/build/outputs/apk/release/app-${ABI}-release.apk
+APK=app/build/outputs/apk/release/app-release.apk
 ```
 
-`assembleRelease` produces `app-{armeabi-v7a,arm64-v8a,x86_64,universal}-release.apk`, R8-shrunk and
-signed with the local debug key so they sideload directly.
+`assembleRelease` produces `app-release.apk`, R8-shrunk and signed with the local debug key so it
+sideloads directly.
 
 Verify `$APK` exists and is non-empty before moving to Phase 2 (use it as `<PATH_TO_APK>`).
 
@@ -138,9 +119,21 @@ adb -s <TV_IP>:5555 shell pm path com.admute.tv
 
 ## Phase 3 — Optional ADB permission setup (ASK which options they want, then AUTO)
 
-Ask the user which of these one-time convenience grants they want applied over ADB (all are optional and reversible):
+Ask the user which of these one-time grants they want applied over ADB (all are optional and
+reversible; the app can also open the matching Settings screens itself):
 
-1. **Enable Accessibility Detector** (recommended — works on DRM apps like Prime Video, Hulu, Peacock, Tubi, even on TV ROMs that hide Accessibility settings):
+1. **Enable Media Session Detector** (recommended for YouTube for Android TV — zero CPU, catches
+   pre-roll / mid-roll / post-roll ads and unmutes the instant the video resumes). It needs
+   Notification access, which Android requires to read media playback state; notification
+   contents are ignored:
+
+```bash
+adb -s <TV_IP>:5555 shell cmd notification allow_listener com.admute.tv/com.admute.tv.service.AdMediaSessionListener
+```
+
+2. **Enable Accessibility Detector** (recommended — DRM apps like Prime Video, Hulu, Peacock, Tubi,
+   JioHotstar, ZEE5, and required for **Auto-Skip**; works even on TV ROMs that hide or bounce the
+   Accessibility settings screen):
 
 ```bash
 EXISTING=$(adb -s <TV_IP>:5555 shell settings get secure enabled_accessibility_services | tr -d '\r')
@@ -156,16 +149,17 @@ adb -s <TV_IP>:5555 shell settings put secure enabled_accessibility_services "$N
 adb -s <TV_IP>:5555 shell settings put secure accessibility_enabled 1
 ```
 
-2. **Persistent Screen OCR permission** (recommended for YouTube TV / live streams — skips the "Start recording or casting?" dialog every time Screen OCR starts):
-
-```bash
-adb -s <TV_IP>:5555 shell appops set com.admute.tv PROJECT_MEDIA allow
-```
-
 3. **Allow optional Skip-Mute Floating Overlay** (only needed if the user wants the floating on-screen "Skip Mute" pill; it is clickable with a pointer / touch / phone-remote trackpad, while D-pad users skip by pressing Volume Up):
 
 ```bash
 adb -s <TV_IP>:5555 shell appops set com.admute.tv SYSTEM_ALERT_WINDOW allow
+```
+
+Verify what was granted:
+
+```bash
+adb -s <TV_IP>:5555 shell settings get secure enabled_notification_listeners
+adb -s <TV_IP>:5555 shell settings get secure enabled_accessibility_services
 ```
 
 ---
@@ -178,12 +172,21 @@ Launch AdMute TV on the TV screen:
 adb -s <TV_IP>:5555 shell am start -n com.admute.tv/.ui.MainActivity
 ```
 
-Confirm with the user that **AdMute TV** opened on their TV showing **Listening** (or ready to start **Screen OCR**), and remind them they can customize:
-- **Scan Mode**: Corners Only, Full Screen, or **Custom Boxes** (D-pad full-screen box editor)
-- **Mute Words & Ignore Rules**: Custom mute words + negative words and negative full phrases
-- **Audio Action**: Full Mute, Lower to 0 (CEC/Soundbar), or **Reduce Volume** (customizable %)
+Confirm with the user that **AdMute TV** opened on their TV with the header showing **● Listening**, and that
+under **Protection** the **YouTube MediaSession** and/or **Accessibility Detector** rows show **Active**. The app
+is a Zinc-dark 2-pane TV Settings screen (Left Rail: Protection · Audio · Apps & Rules · Activity & System).
+Remind them they can customize:
+- **Auto-Skip Ads** (ON by default): presses a ready "Skip Ad" button; never countdowns or "Skip Intro"
+- **Playback-Only Guard** (ON by default): "Ad" tiles on browse / home screens never mute
+- **Pause for 30 min**: stops muting and Auto-Skip for 30 minutes (**Resume now** ends it early)
+- **Audio Action**: `Mute` or `Reduce` (0–50 % slider in 5 % steps; **0 %** lowers media volume to 0 for CEC soundbars)
+- **Unmute Delay**: 1–8 s slider (default 3s) for the Accessibility detector; **Test Mute (2s)** previews the Audio Action
+- **Monitored Apps**: switch off apps AdMute should never mute or skip in
+- **Scan Region**: All Screen or **Custom Boxes** (D-pad full-screen box editor that limits Accessibility matching to your boxes)
+- **Custom Mute Words & Ignore Rules**: custom mute words + negative words and negative full phrases
+- **Recent Activity**: the last 15 ad breaks (app, engine, duration, Skipped tag), in memory only
 - **Skip Mute**: press **Volume Up** on the remote during a silenced ad to keep sound on for the rest of that ad break; the optional floating pill is clickable with a pointer / touch / phone-remote trackpad and is otherwise a visual indicator
 
-If the Audio Action card says the TV reports **fixed volume** (common with HDMI-CEC passthrough
+If the Audio tab shows a **fixed volume** note under Audio Action (common with HDMI-CEC passthrough
 to a soundbar/receiver), tell the user Android ignores app volume changes there, so AdMute
 cannot silence ads on that output.

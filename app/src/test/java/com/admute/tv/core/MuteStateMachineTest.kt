@@ -11,7 +11,7 @@ class MuteStateMachineTest {
     private val miss = MatchResult(matched = false)
 
     private val acc = DetectionSource.ACCESSIBILITY
-    private val ocr = DetectionSource.OCR
+    private val ms = DetectionSource.MEDIA_SESSION
 
     @Test
     fun startsUnmuted() {
@@ -32,7 +32,7 @@ class MuteStateMachineTest {
     fun missWhileUnmutedDoesNothing() {
         val m = MuteStateMachine()
         assertEquals(MuteAction.NONE, m.onScanResult(acc, miss, 0))
-        assertEquals(MuteAction.NONE, m.onScanResult(ocr, miss, 5000))
+        assertEquals(MuteAction.NONE, m.onScanResult(ms, miss, 5000))
         assertFalse(m.isCurrentlyMuted())
     }
 
@@ -72,8 +72,10 @@ class MuteStateMachineTest {
     fun holdTimerIsSharedAcrossSources() {
         val m = MuteStateMachine(unmuteDelayMs = 3000)
         assertEquals(MuteAction.MUTE, m.onScanResult(acc, hit, 0))
-        // OCR sees the ad later and keeps the mute alive...
-        assertEquals(MuteAction.NONE, m.onScanResult(ocr, hit, 2000))
+        // MediaSession sees the ad later and keeps the mute alive...
+        assertEquals(MuteAction.NONE, m.onScanResult(ms, hit, 2000))
+        // ...then reports the ad over without a content resume (hold starts at 2000)...
+        assertEquals(MuteAction.NONE, m.onScanResult(ms, miss, 2000))
         // ...so a miss from accessibility at 4000 must not unmute.
         assertEquals(MuteAction.NONE, m.onScanResult(acc, miss, 4000))
         assertTrue(m.isCurrentlyMuted())
@@ -83,14 +85,14 @@ class MuteStateMachineTest {
     @Test
     fun missFromOneSourceDoesNotCancelMuteHeldByAnother() {
         val m = MuteStateMachine(unmuteDelayMs = 3000)
-        m.onScanResult(ocr, hit, 1000)
+        m.onScanResult(ms, hit, 1000)
         assertEquals(MuteAction.NONE, m.onScanResult(acc, miss, 1500))
         assertTrue(m.isCurrentlyMuted())
     }
 
     @Test
     fun anySourceCanTriggerMute() {
-        assertEquals(MuteAction.MUTE, MuteStateMachine().onScanResult(ocr, hit, 0))
+        assertEquals(MuteAction.MUTE, MuteStateMachine().onScanResult(ms, hit, 0))
         assertEquals(MuteAction.MUTE, MuteStateMachine().onScanResult(acc, hit, 0))
     }
 
@@ -117,9 +119,9 @@ class MuteStateMachineTest {
     @Test
     fun threeHitsDebounce() {
         val m = MuteStateMachine(hitsToMute = 3)
-        assertEquals(MuteAction.NONE, m.onScanResult(ocr, hit, 0))
-        assertEquals(MuteAction.NONE, m.onScanResult(ocr, hit, 1200))
-        assertEquals(MuteAction.MUTE, m.onScanResult(ocr, hit, 2400))
+        assertEquals(MuteAction.NONE, m.onScanResult(acc, hit, 0))
+        assertEquals(MuteAction.NONE, m.onScanResult(acc, hit, 1200))
+        assertEquals(MuteAction.MUTE, m.onScanResult(acc, hit, 2400))
     }
 
     @Test
@@ -136,8 +138,8 @@ class MuteStateMachineTest {
     fun streaksAreTrackedPerSource() {
         val m = MuteStateMachine(hitsToMute = 2)
         assertEquals(MuteAction.NONE, m.onScanResult(acc, hit, 0))
-        // OCR miss must not reset the accessibility streak.
-        assertEquals(MuteAction.NONE, m.onScanResult(ocr, miss, 500))
+        // A MediaSession miss must not reset the accessibility streak.
+        assertEquals(MuteAction.NONE, m.onScanResult(ms, miss, 500))
         assertEquals(MuteAction.MUTE, m.onScanResult(acc, hit, 1000))
     }
 
@@ -211,7 +213,7 @@ class MuteStateMachineTest {
         assertEquals(MuteAction.UNMUTE, m.evaluateTimeout(100))
 
         m.updateConfig(hitsToMute = -3, unmuteDelayMs = -1)
-        assertEquals(MuteAction.MUTE, m.onScanResult(ocr, hit, 200))
+        assertEquals(MuteAction.MUTE, m.onScanResult(ms, hit, 200))
     }
 
     @Test
@@ -236,10 +238,10 @@ class MuteStateMachineTest {
     @Test
     fun missesFromBothSourcesUnmuteOnlyAfterTheDelay() {
         val m = MuteStateMachine(hitsToMute = 1, unmuteDelayMs = 2000)
-        m.onScanResult(ocr, hit, 0)
-        assertEquals(MuteAction.NONE, m.onScanResult(acc, miss, 500))
-        assertEquals(MuteAction.NONE, m.onScanResult(ocr, miss, 1999))
-        assertEquals(MuteAction.UNMUTE, m.onScanResult(acc, miss, 2000))
+        m.onScanResult(acc, hit, 0)
+        assertEquals(MuteAction.NONE, m.onScanResult(ms, miss, 500))
+        assertEquals(MuteAction.NONE, m.onScanResult(acc, miss, 1999))
+        assertEquals(MuteAction.UNMUTE, m.onScanResult(ms, miss, 2000))
     }
 
     // ---- Skip Mute (skipCurrentAd) ----
@@ -255,7 +257,7 @@ class MuteStateMachineTest {
         var t = 1000L
         while (t <= 60_000L) {
             assertEquals("t=$t", MuteAction.NONE, m.onScanResult(acc, hit, t))
-            assertEquals("t=$t", MuteAction.NONE, m.onScanResult(ocr, hit, t))
+            assertEquals("t=$t", MuteAction.NONE, m.onScanResult(ms, hit, t))
             assertEquals(MuteAction.NONE, m.evaluateTimeout(t + 1))
             assertFalse(m.isCurrentlyMuted())
             assertTrue(m.isSkipActive())
@@ -295,13 +297,13 @@ class MuteStateMachineTest {
     @Test
     fun skipClearsViaTimeoutEvenWithoutScans() {
         val m = MuteStateMachine(hitsToMute = 1, unmuteDelayMs = 2000)
-        m.onScanResult(ocr, hit, 0)
+        m.onScanResult(acc, hit, 0)
         m.skipCurrentAd(0)
         assertEquals(MuteAction.NONE, m.evaluateTimeout(1999))
         assertTrue(m.isSkipActive())
         assertEquals(MuteAction.NONE, m.evaluateTimeout(2000))
         assertFalse(m.isSkipActive())
-        assertEquals(MuteAction.MUTE, m.onScanResult(ocr, hit, 2500))
+        assertEquals(MuteAction.MUTE, m.onScanResult(acc, hit, 2500))
     }
 
     @Test
@@ -355,5 +357,163 @@ class MuteStateMachineTest {
         assertFalse(m.isCurrentlyMuted())
         m.onScanResult(acc, hit, 100)
         assertEquals(MuteAction.UNMUTE, m.onScanResult(acc, suppressed, 1100))
+    }
+
+    // ---- MediaSession (v1.2.0) ----
+
+    @Test
+    fun mediaSessionMutesOnFirstReportEvenWithDebounce() {
+        val m = MuteStateMachine(hitsToMute = 3)
+        assertEquals(MuteAction.MUTE, m.onScanResult(ms, hit, 0))
+        assertTrue(m.isMediaSessionInAd())
+    }
+
+    @Test
+    fun mediaSessionAdHoldsMuteAgainstAccessibilityMisses() {
+        val m = MuteStateMachine(unmuteDelayMs = 3000)
+        assertEquals(MuteAction.MUTE, m.onScanResult(acc, hit, 0))
+        assertEquals(MuteAction.NONE, m.onScanResult(ms, hit, 100))
+        var t = 1000L
+        while (t <= 90_000L) {
+            assertEquals("t=$t", MuteAction.NONE, m.onScanResult(acc, miss, t))
+            assertEquals("t=$t", MuteAction.NONE, m.evaluateTimeout(t + 500))
+            t += 1000L
+        }
+        assertTrue(m.isCurrentlyMuted())
+    }
+
+    @Test
+    fun mediaSessionAdEndWithoutResumeStartsNormalHold() {
+        val m = MuteStateMachine(unmuteDelayMs = 3000)
+        m.onScanResult(ms, hit, 0)
+        m.evaluateTimeout(10_000) // still in the ad: hold refreshed to 10_000
+        assertEquals(MuteAction.NONE, m.onScanResult(ms, miss, 10_500))
+        assertFalse(m.isMediaSessionInAd())
+        assertEquals(MuteAction.NONE, m.evaluateTimeout(12_999))
+        assertEquals(MuteAction.UNMUTE, m.evaluateTimeout(13_500))
+    }
+
+    @Test
+    fun contentResumedUnmutesImmediately() {
+        val m = MuteStateMachine(unmuteDelayMs = 8000)
+        assertEquals(MuteAction.MUTE, m.onScanResult(ms, hit, 0))
+        assertEquals(MuteAction.UNMUTE, m.onContentResumed(ms, 15_000))
+        assertFalse(m.isCurrentlyMuted())
+        assertFalse(m.isMediaSessionInAd())
+        // Nothing left to unmute.
+        assertEquals(MuteAction.NONE, m.evaluateTimeout(30_000))
+    }
+
+    @Test
+    fun contentResumedOverridesAccessibilityHoldToo() {
+        val m = MuteStateMachine(unmuteDelayMs = 5000)
+        assertEquals(MuteAction.MUTE, m.onScanResult(acc, hit, 0))
+        m.onScanResult(ms, hit, 200)
+        assertEquals(MuteAction.UNMUTE, m.onContentResumed(ms, 1000))
+    }
+
+    @Test
+    fun contentResumedWhileNotMutedIsNone() {
+        val m = MuteStateMachine()
+        assertEquals(MuteAction.NONE, m.onContentResumed(ms, 0))
+        assertFalse(m.isCurrentlyMuted())
+    }
+
+    @Test
+    fun contentResumedIgnoresLingeringAccessibilityAdLabel() {
+        val m = MuteStateMachine(unmuteDelayMs = 3000)
+        m.onScanResult(ms, hit, 0)
+        assertEquals(MuteAction.UNMUTE, m.onContentResumed(ms, 10_000))
+        // The "Ad" node is still on screen for a moment: no re-mute (no dialogue cut off).
+        assertEquals(MuteAction.NONE, m.onScanResult(acc, hit, 10_400))
+        assertEquals(MuteAction.NONE, m.onScanResult(acc, hit, 11_000))
+        assertFalse(m.isCurrentlyMuted())
+        // After the grace period a real Accessibility ad label mutes again.
+        assertEquals(MuteAction.MUTE, m.onScanResult(acc, hit, 10_000 + MuteStateMachine.RESUME_GRACE_MS))
+    }
+
+    @Test
+    fun contentResumedEndsASkippedBreak() {
+        val m = MuteStateMachine()
+        m.onScanResult(ms, hit, 0)
+        m.skipCurrentAd(100)
+        assertTrue(m.isSkipActive())
+        assertEquals(MuteAction.NONE, m.onContentResumed(ms, 20_000))
+        assertFalse(m.isSkipActive())
+        // The next ad break mutes normally.
+        assertEquals(MuteAction.MUTE, m.onScanResult(ms, hit, 300_000))
+    }
+
+    @Test
+    fun skipDuringMediaSessionAdLastsUntilTheAdEnds() {
+        val m = MuteStateMachine(unmuteDelayMs = 2000)
+        m.onScanResult(ms, hit, 0)
+        assertEquals(MuteAction.UNMUTE, m.skipCurrentAd(500))
+        for (t in 1000L..60_000L step 1000L) {
+            assertEquals(MuteAction.NONE, m.evaluateTimeout(t))
+            assertTrue(m.isSkipActive())
+        }
+    }
+
+    // ---- break continuation (anti-flap counter / toast) ----
+
+    @Test
+    fun firstMuteIsNotAContinuation() {
+        val m = MuteStateMachine()
+        assertEquals(MuteAction.MUTE, m.onScanResult(acc, hit, 0))
+        assertFalse(m.isBreakContinuation())
+    }
+
+    @Test
+    fun remuteWithinWindowIsBreakContinuationButStillMutes() {
+        val m = MuteStateMachine(unmuteDelayMs = 3000)
+        assertEquals(MuteAction.MUTE, m.onScanResult(acc, hit, 0))
+        assertEquals(MuteAction.UNMUTE, m.evaluateTimeout(3000))
+        // Node recreation mid-break: the ad label comes back 6 s later.
+        assertEquals(MuteAction.MUTE, m.onScanResult(acc, hit, 9000))
+        assertTrue(m.isCurrentlyMuted())
+        assertTrue(m.isBreakContinuation())
+    }
+
+    @Test
+    fun remuteExactlyAtWindowEdgeIsStillContinuation() {
+        val m = MuteStateMachine(unmuteDelayMs = 1000)
+        m.onScanResult(acc, hit, 0)
+        m.evaluateTimeout(1000)
+        m.onScanResult(acc, hit, 1000 + MuteStateMachine.BREAK_CONTINUATION_WINDOW_MS)
+        assertTrue(m.isBreakContinuation())
+    }
+
+    @Test
+    fun remuteAfterWindowIsANewAdBreak() {
+        val m = MuteStateMachine(unmuteDelayMs = 3000)
+        m.onScanResult(acc, hit, 0)
+        assertEquals(MuteAction.UNMUTE, m.evaluateTimeout(3000))
+        assertEquals(MuteAction.MUTE, m.onScanResult(acc, hit, 3000 + MuteStateMachine.BREAK_CONTINUATION_WINDOW_MS + 1))
+        assertFalse(m.isBreakContinuation())
+    }
+
+    @Test
+    fun manyFlapsInOneBreakAreAllContinuations() {
+        val m = MuteStateMachine(unmuteDelayMs = 3000)
+        var newBreaks = 0
+        var t = 0L
+        repeat(20) {
+            if (m.onScanResult(acc, hit, t) == MuteAction.MUTE && !m.isBreakContinuation()) newBreaks++
+            t += 3000
+            assertEquals(MuteAction.UNMUTE, m.evaluateTimeout(t))
+            t += 4000 // gap shorter than the continuation window
+        }
+        assertEquals("20 flaps inside one ad break count as one ad", 1, newBreaks)
+    }
+
+    @Test
+    fun resetForgetsContinuationAndMediaSessionState() {
+        val m = MuteStateMachine(unmuteDelayMs = 1000)
+        m.onScanResult(ms, hit, 0)
+        m.reset()
+        assertFalse(m.isMediaSessionInAd())
+        assertEquals(MuteAction.MUTE, m.onScanResult(acc, hit, 500))
+        assertFalse(m.isBreakContinuation())
     }
 }

@@ -11,29 +11,12 @@ android {
         applicationId = "com.admute.tv"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "1.1.2"
-        // No ndk.abiFilters here: AGP rejects combining them with splits.abi below.
+        versionCode = 5
+        versionName = "1.2.0"
     }
 
-    // One small APK per CPU ABI plus a universal fallback. Each split only carries its own copy
-    // of ML Kit's native OCR library (libmlkit_google_ocr_pipeline.so).
-    splits {
-        abi {
-            isEnable = true
-            reset()
-            include("armeabi-v7a", "arm64-v8a", "x86_64")
-            isUniversalApk = true
-        }
-    }
-
-    // Store native libs compressed inside the APK (extracted on install) instead of
-    // uncompressed + page-aligned, which roughly halves the download size.
-    packaging {
-        jniLibs {
-            useLegacyPackaging = true
-        }
-    }
+    // No native libraries at all, so a single small universal APK runs on every Android TV
+    // (ARM32, ARM64, x86_64): no ABI splits needed.
 
     buildTypes {
         release {
@@ -78,7 +61,6 @@ dependencies {
     implementation("androidx.constraintlayout:constraintlayout:2.2.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
-    implementation("com.google.mlkit:text-recognition:16.0.1")
 
     testImplementation("junit:junit:4.13.2")
 }

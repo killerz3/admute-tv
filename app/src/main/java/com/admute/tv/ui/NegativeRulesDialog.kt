@@ -14,7 +14,6 @@ import com.admute.tv.core.IgnoreRules
 import com.admute.tv.core.MuteWords
 import com.admute.tv.databinding.DialogNegativeRulesBinding
 import com.admute.tv.databinding.ItemMuteWordBinding
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
 /**
  * TV-first manager for the "Never Mute" rules: negative words and negative full phrases
@@ -64,7 +63,7 @@ class NegativeRulesDialog(
         }
         render(focusAfter = null)
 
-        dialog = MaterialAlertDialogBuilder(activity)
+        dialog = ZincDialogs.builder(activity)
             .setView(binding.root)
             .create()
             .also { d ->
@@ -172,7 +171,7 @@ class NegativeRulesDialog(
     private fun confirmClearAll() {
         val count = rules().size
         if (count == 0) return
-        MaterialAlertDialogBuilder(activity)
+        ZincDialogs.builder(activity)
             .setTitle(R.string.words_clear_all)
             .setMessage(activity.getString(R.string.negative_clear_confirm, count))
             .setPositiveButton(R.string.words_clear_all) { _, _ ->

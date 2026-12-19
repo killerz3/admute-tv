@@ -30,17 +30,17 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:text="@string/words_title"
-                android:textColor="@color/text_primary"
-                android:textSize="26sp"
-                android:textStyle="bold" />
+                android:textColor="@color/zinc_50"
+                android:textSize="22sp"
+                android:fontFamily="sans-serif-medium" />
 
             <TextView
                 android:id="@+id/btn_words_done"
-                style="@style/Widget.AdMuteTV.Button.Hud"
+                style="@style/Widget.AdMuteTV.ButtonZinc"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/words_done"
-                android:textColor="@color/emerald" />
+                android:textColor="@color/zinc_50" />
         </LinearLayout>
 
         <TextView
@@ -48,7 +48,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
             android:text="@string/words_subtitle"
-            android:textColor="@color/text_secondary"
+            android:textColor="@color/zinc_400"
             android:textSize="15sp" />
 
         <TextView
@@ -74,15 +74,15 @@
 
             <TextView
                 android:id="@+id/btn_words_add"
-                style="@style/Widget.AdMuteTV.Button.Hud"
+                style="@style/Widget.AdMuteTV.ButtonZinc"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/words_add"
-                android:textColor="@color/focus_blue" />
+                android:textColor="@color/zinc_50" />
 
             <TextView
                 android:id="@+id/btn_words_clear"
-                style="@style/Widget.AdMuteTV.Button.Hud"
+                style="@style/Widget.AdMuteTV.ButtonZinc"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="12dp"
@@ -104,7 +104,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:text="@string/words_empty"
-            android:textColor="@color/text_secondary"
+            android:textColor="@color/zinc_400"
             android:textSize="16sp" />
 
         <LinearLayout

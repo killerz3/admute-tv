@@ -23,6 +23,13 @@ interface AudioBackend {
      * soundbar): Android then ignores volume and mute changes from apps.
      */
     fun isVolumeFixed(): Boolean
+
+    /**
+     * `AudioManager.isMusicActive()`: some app is playing on the music stream. Stays true while
+     * AdMute has the stream muted or at volume 0 (the player keeps writing frames), so it is a
+     * reliable "something is playing" signal for the Playback-Only Guard.
+     */
+    fun isMusicActive(): Boolean
 }
 
 /** [AudioBackend] over the real [AudioManager]. */
@@ -34,6 +41,7 @@ class SystemAudioBackend(private val audioManager: AudioManager) : AudioBackend 
     override fun mute() = audioManager.adjustStreamVolume(STREAM, AudioManager.ADJUST_MUTE, 0)
     override fun unmute() = audioManager.adjustStreamVolume(STREAM, AudioManager.ADJUST_UNMUTE, 0)
     override fun isVolumeFixed(): Boolean = audioManager.isVolumeFixed
+    override fun isMusicActive(): Boolean = audioManager.isMusicActive
 
     private companion object {
         const val STREAM = AudioManager.STREAM_MUSIC

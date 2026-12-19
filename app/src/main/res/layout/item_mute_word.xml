@@ -18,15 +18,15 @@
         android:layout_weight="1"
         android:ellipsize="end"
         android:maxLines="1"
-        android:textColor="@color/text_primary"
+        android:textColor="@color/zinc_50"
         android:textSize="20sp"
-        android:textStyle="bold" />
+        android:fontFamily="sans-serif-medium" />
 
     <TextView
         android:id="@+id/btn_remove"
-        style="@style/Widget.AdMuteTV.Button.Hud"
+        style="@style/Widget.AdMuteTV.ButtonZinc"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:text="@string/words_remove"
-        android:textColor="@color/red" />
+        android:textColor="@color/danger" />
 </LinearLayout>

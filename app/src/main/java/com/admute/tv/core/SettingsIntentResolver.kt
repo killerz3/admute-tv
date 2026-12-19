@@ -10,6 +10,11 @@ package com.admute.tv.core
  * behind other actions (`ACCESSIBILITY_TV_OEM_LINK`, `SETTINGS`), so every candidate is resolved
  * first and stub targets are skipped.
  *
+ * The same TV's `ACCESSIBILITY_TV_OEM_LINK` resolves to
+ * `com.android.tv.settings/.oemlink.AccessibilitySettingsActivity`, a trampoline that closes itself
+ * after ~0.5 s and bounces back to AdMute, so `.oemlink.` activities are treated as stubs too and
+ * the Settings home (with navigation guidance) is opened instead.
+ *
  * Pure Kotlin (no Android types) so the whole decision is JVM unit-testable. The Android side
  * turns an [IntentSpec] into an `Intent`, resolves it with `PackageManager.resolveActivity` into a
  * [ResolvedTarget], and launches the chosen one.
@@ -20,12 +25,16 @@ object SettingsIntentResolver {
     const val ACTION_ACCESSIBILITY_TV_OEM_LINK = "android.settings.ACCESSIBILITY_TV_OEM_LINK"
     const val ACTION_SETTINGS = "android.settings.SETTINGS"
     const val ACTION_MANAGE_OVERLAY_PERMISSION = "android.settings.action.MANAGE_OVERLAY_PERMISSION"
+    const val ACTION_NOTIFICATION_LISTENER_SETTINGS = "android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"
 
     /** Package substring of Google's placeholder activities (`frameworkpackagestubs`). */
     private const val STUB_PACKAGE_MARKER = "frameworkpackagestubs"
 
     /** Class-name marker of placeholder activities (`Stubs$SettingsStub`, `EmptyStubActivity`…). */
     private const val STUB_CLASS_MARKER = "Stub"
+
+    /** Package segment of self-closing OEM trampoline activities (`….oemlink.…Activity`). */
+    private const val OEM_LINK_MARKER = ".oemlink."
 
     /** An intent to try: an action plus an optional data URI (e.g. `package:com.admute.tv`). */
     data class IntentSpec(val action: String, val dataUri: String? = null)
@@ -57,9 +66,9 @@ object SettingsIntentResolver {
 
     /**
      * True when [target] must not be launched: nothing resolved, the activity isn't exported, or
-     * it is a placeholder stub (a `frameworkpackagestubs` package or a class named `…Stub…`).
-     * Real Settings activities (`com.android.settings`, `com.android.tv.settings`) never use
-     * "Stub" in their class names.
+     * it is a placeholder stub (a `frameworkpackagestubs` package or a class named `…Stub…`), or a
+     * self-closing `.oemlink.` trampoline. Real Settings activities (`com.android.settings`,
+     * `com.android.tv.settings`) never use "Stub" in their class names.
      */
     fun isStubTarget(target: ResolvedTarget?): Boolean {
         if (target == null) return true
@@ -67,6 +76,7 @@ object SettingsIntentResolver {
         val cls = target.className?.trim().orEmpty()
         if (pkg.isEmpty() || cls.isEmpty() || !target.exported) return true
         if (pkg.contains(STUB_PACKAGE_MARKER, ignoreCase = true)) return true
+        if (cls.contains(OEM_LINK_MARKER, ignoreCase = true)) return true
         // Only the simple class name, so a package segment like ".stubs." can't false-match.
         val simpleName = cls.substringAfterLast('.')
         return simpleName.contains(STUB_CLASS_MARKER)
@@ -88,6 +98,15 @@ object SettingsIntentResolver {
         Candidate(IntentSpec(ACTION_MANAGE_OVERLAY_PERMISSION)),
     )
 
+    /**
+     * Ordered candidates for "Notification access" (needed by the MediaSession detector). Verified
+     * on MiTV-AXSO2 to resolve to `com.android.tv.settings/.privacy.NotificationAccessActivity`.
+     */
+    fun notificationListenerCandidates(): List<Candidate> = listOf(
+        Candidate(IntentSpec(ACTION_NOTIFICATION_LISTENER_SETTINGS)),
+        Candidate(IntentSpec(ACTION_SETTINGS), fallbackGuidance = true),
+    )
+
     /** [candidates] whose intent resolves to a real (non-stub) activity, order preserved. */
     fun usableCandidates(
         candidates: List<Candidate>,
@@ -97,6 +116,10 @@ object SettingsIntentResolver {
     /** First usable Accessibility screen, without launching anything. */
     fun resolveAccessibility(resolver: (IntentSpec) -> ResolvedTarget?): Result =
         firstUsable(accessibilityCandidates(), resolver)
+
+    /** First usable Notification access screen, without launching anything. */
+    fun resolveNotificationListener(resolver: (IntentSpec) -> ResolvedTarget?): Result =
+        firstUsable(notificationListenerCandidates(), resolver)
 
     /** First usable overlay-permission screen, without launching anything. */
     fun resolveOverlayPermission(

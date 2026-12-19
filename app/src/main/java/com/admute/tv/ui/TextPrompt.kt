@@ -8,7 +8,6 @@ import android.widget.FrameLayout
 import androidx.annotation.StringRes
 import androidx.appcompat.app.AppCompatActivity
 import com.admute.tv.R
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
 /**
  * One-line text prompt for the TV (on-screen keyboard or a phone remote app). [onSubmit] runs on
@@ -35,7 +34,7 @@ object TextPrompt {
             setPadding(pad, pad / 3, pad, 0)
             addView(input, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
-        val prompt = MaterialAlertDialogBuilder(activity)
+        val prompt = ZincDialogs.builder(activity)
             .setTitle(title)
             .setMessage(message)
             .setView(container)

@@ -1,16 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- shadcn Zinc (dark): the whole app UI, dialogs and the Skip-Mute pill. -->
+    <color name="zinc_950">#09090B</color>
+    <color name="zinc_925">#121215</color>
+    <color name="zinc_900">#18181B</color>
+    <color name="zinc_800">#27272A</color>
+    <color name="zinc_700">#3F3F46</color>
+    <color name="zinc_600">#52525B</color>
+    <color name="zinc_500">#71717A</color>
+    <color name="zinc_400">#A1A1AA</color>
+    <color name="zinc_50">#FAFAFA</color>
+    <color name="status_green">#22C55E</color>
+    <color name="status_amber">#F59E0B</color>
+    <color name="danger">#F87171</color>
+
+    <!-- Legacy palette, still used by the Custom Box Editor (kept exactly as it was). -->
     <color name="bg">#0F141E</color>
     <color name="card">#1B2333</color>
     <color name="card_focused">#243049</color>
     <color name="card_border">#2A3550</color>
-    <color name="info_strip">#151C2A</color>
     <color name="focus_blue">#38BDF8</color>
     <color name="focus_blue_dark">#0284C7</color>
     <color name="emerald">#22C55E</color>
     <color name="amber">#F59E0B</color>
     <color name="red">#EF4444</color>
-    <color name="slate">#64748B</color>
     <color name="text_primary">#F1F5F9</color>
     <color name="text_secondary">#A3B1C6</color>
     <color name="white">#FFFFFF</color>

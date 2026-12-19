@@ -12,6 +12,27 @@ class Prefs(context: Context) {
     private val sp: SharedPreferences =
         (context.applicationContext ?: context).getSharedPreferences(FILE_NAME, Context.MODE_PRIVATE)
 
+    init {
+        migrateLegacyMuteMode()
+    }
+
+    /**
+     * v1.2.0 retired the separate "lower to 0" Audio Action (stored as `"DUCK"`): it becomes
+     * [MuteMode.REDUCE] at 0%, which lowers the volume to 0 exactly as before.
+     */
+    private fun migrateLegacyMuteMode() {
+        val stored = try {
+            sp.getString(KEY_MUTE_MODE, null)
+        } catch (_: ClassCastException) {
+            null
+        }
+        if (stored != MuteMode.LEGACY_LOWER_TO_ZERO_NAME) return
+        sp.edit()
+            .putString(KEY_MUTE_MODE, MuteMode.REDUCE.name)
+            .putInt(KEY_REDUCE_PERCENT, 0)
+            .apply()
+    }
+
     var masterEnabled: Boolean
         get() = sp.getBoolean(KEY_MASTER_ENABLED, true)
         set(value) = sp.edit().putBoolean(KEY_MASTER_ENABLED, value).apply()
@@ -47,11 +68,18 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(KEY_STANDALONE_ANYWHERE, false)
         set(value) = sp.edit().putBoolean(KEY_STANDALONE_ANYWHERE, value).apply()
 
-    var scanIntervalMs: Long
-        get() = sp.getLong(KEY_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL_MS).coerceIn(MIN_SCAN_INTERVAL_MS, MAX_SCAN_INTERVAL_MS)
-        set(value) = sp.edit()
-            .putLong(KEY_SCAN_INTERVAL, value.coerceIn(MIN_SCAN_INTERVAL_MS, MAX_SCAN_INTERVAL_MS))
-            .apply()
+    /**
+     * Playback-Only Guard: Accessibility matches only mute while media is actually playing, so
+     * "Ad" tiles on browse / home screens never silence the TV. On by default.
+     */
+    var requireActivePlayback: Boolean
+        get() = sp.getBoolean(KEY_REQUIRE_PLAYBACK, true)
+        set(value) = sp.edit().putBoolean(KEY_REQUIRE_PLAYBACK, value).apply()
+
+    /** Auto-Skip: press a ready "Skip Ad" button through Accessibility. On by default. */
+    var autoSkipAds: Boolean
+        get() = sp.getBoolean(KEY_AUTO_SKIP, true)
+        set(value) = sp.edit().putBoolean(KEY_AUTO_SKIP, value).apply()
 
     var unmuteDelayMs: Long
         get() = sp.getLong(KEY_UNMUTE_DELAY, DEFAULT_UNMUTE_DELAY_MS).coerceIn(MIN_UNMUTE_DELAY_MS, MAX_UNMUTE_DELAY_MS)
@@ -65,12 +93,16 @@ class Prefs(context: Context) {
             .putInt(KEY_HITS_TO_MUTE, value.coerceIn(MIN_HITS_TO_MUTE, MAX_HITS_TO_MUTE))
             .apply()
 
-    /** Stored by name; the legacy "DUCK" value maps to [MuteMode.DUCK] (Lower to 0) unchanged. */
+    /** Stored by name; a legacy "DUCK" value reads as [MuteMode.REDUCE] (migrated to 0% on load). */
     var muteMode: MuteMode
-        get() = MuteMode.fromName(sp.getString(KEY_MUTE_MODE, null)) ?: MuteMode.DEFAULT
+        get() = try {
+            MuteMode.fromName(sp.getString(KEY_MUTE_MODE, null))
+        } catch (_: ClassCastException) {
+            null
+        } ?: MuteMode.DEFAULT
         set(value) = sp.edit().putString(KEY_MUTE_MODE, value.name).apply()
 
-    /** [MuteMode.REDUCE] level, as a percentage of the volume before the ad. */
+    /** [MuteMode.REDUCE] level, as a percentage of the volume before the ad (0..50, 5% steps; 0 = volume 0). */
     var reduceVolumePercent: Int
         get() = VolumeMath.sanitizePercent(sp.getInt(KEY_REDUCE_PERCENT, VolumeMath.DEFAULT_REDUCE_PERCENT))
         set(value) = sp.edit().putInt(KEY_REDUCE_PERCENT, VolumeMath.sanitizePercent(value)).apply()
@@ -101,6 +133,31 @@ class Prefs(context: Context) {
         set(value) {
             sp.edit().putStringSet(KEY_CUSTOM_KEYWORDS, MuteWords.clean(value)).apply()
         }
+
+    /** Packages the user switched off in Monitored Apps: neither detector mutes or skips there. */
+    var userExcludedPackages: Set<String>
+        get() = readStringSet(KEY_USER_EXCLUDED)
+        set(value) {
+            sp.edit().putStringSet(KEY_USER_EXCLUDED, value.filter { it.isNotBlank() }.toSet()).apply()
+        }
+
+    /** Wall-clock epoch ms until which protection is paused ("Pause for 30 min"); 0 = not paused. */
+    var snoozeUntilEpochMs: Long
+        get() = try {
+            sp.getLong(KEY_SNOOZE_UNTIL, 0L)
+        } catch (_: ClassCastException) {
+            0L
+        }
+        set(value) = sp.edit().putLong(KEY_SNOOZE_UNTIL, value.coerceAtLeast(0L)).apply()
+
+    /** [SnoozeStore] view of [snoozeUntilEpochMs]. */
+    val snoozeStore: SnoozeStore = object : SnoozeStore {
+        override var snoozeUntilEpochMs: Long
+            get() = this@Prefs.snoozeUntilEpochMs
+            set(value) {
+                this@Prefs.snoozeUntilEpochMs = value
+            }
+    }
 
     /** "Never Mute" single words (see [IgnoreRules]). */
     var negativeWords: Set<String>
@@ -186,11 +243,13 @@ class Prefs(context: Context) {
 
     /**
      * True for packages that must never be scanned: this app, Android TV launchers, SystemUI and
-     * Settings. A null/blank package (unknown source) is not considered ignored.
+     * Settings (see [AppFilter.BUILT_IN_IGNORED]), plus apps switched off in Monitored Apps
+     * ([userExcludedPackages]). A null/blank package (unknown source) is not considered ignored.
      */
     fun isIgnoredPackage(packageName: String?): Boolean {
         if (packageName.isNullOrBlank()) return false
-        return packageName in IGNORED_PACKAGES
+        if (packageName in AppFilter.BUILT_IN_IGNORED) return true
+        return AppFilter.isIgnored(packageName, userExcludedPackages)
     }
 
     companion object {
@@ -201,7 +260,8 @@ class Prefs(context: Context) {
         private const val KEY_SCAN_MODE = "scan_mode"
         private const val KEY_CUSTOM_BOXES = "custom_boxes"
         private const val KEY_STANDALONE_ANYWHERE = "match_standalone_anywhere"
-        private const val KEY_SCAN_INTERVAL = "scan_interval_ms"
+        private const val KEY_REQUIRE_PLAYBACK = "require_active_playback"
+        private const val KEY_AUTO_SKIP = "auto_skip_ads"
         private const val KEY_UNMUTE_DELAY = "unmute_delay_ms"
         private const val KEY_HITS_TO_MUTE = "hits_to_mute"
         private const val KEY_MUTE_MODE = "mute_mode"
@@ -217,38 +277,15 @@ class Prefs(context: Context) {
         private const val KEY_SAVED_MUTE_VOLUME = "saved_mute_volume"
         private const val KEY_APPLIED_MUTE_VOLUME = "applied_mute_volume"
         private const val KEY_MUTE_CONFIRMED = "mute_confirmed"
-
-        const val DEFAULT_SCAN_INTERVAL_MS = 1200L
-        const val MIN_SCAN_INTERVAL_MS = 500L
-        const val MAX_SCAN_INTERVAL_MS = 5000L
+        private const val KEY_USER_EXCLUDED = "user_excluded_packages"
+        private const val KEY_SNOOZE_UNTIL = "snooze_until_epoch_ms"
 
         const val DEFAULT_UNMUTE_DELAY_MS = 3000L
         const val MIN_UNMUTE_DELAY_MS = 1000L
-        const val MAX_UNMUTE_DELAY_MS = 10000L
+        const val MAX_UNMUTE_DELAY_MS = 8000L
 
         const val DEFAULT_HITS_TO_MUTE = 1
         const val MIN_HITS_TO_MUTE = 1
         const val MAX_HITS_TO_MUTE = 3
-
-        private val IGNORED_PACKAGES: Set<String> = setOf(
-            "com.admute.tv",
-            // System UI / settings
-            "com.android.systemui",
-            "com.android.settings",
-            "com.android.tv.settings",
-            "com.google.android.tv.settings",
-            // Android TV / Google TV launchers and home screens
-            "com.google.android.tvlauncher",
-            "com.google.android.leanbacklauncher",
-            "com.google.android.apps.tv.launcherx",
-            "com.android.tv.launcher",
-            "com.android.launcher",
-            "com.android.launcher3",
-            "com.amazon.tv.launcher",
-            "com.sony.dtv.sonysystemui",
-            "com.sony.dtv.tvx",
-            "com.mitv.tvhome",
-            "com.nvidia.tegrazone.launcher"
-        )
     }
 }

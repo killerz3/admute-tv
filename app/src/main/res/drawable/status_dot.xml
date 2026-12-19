@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 8dp status dot; tinted at runtime (green active / amber setup or paused / zinc-500 off). -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+    <solid android:color="@color/zinc_500" />
+</shape>

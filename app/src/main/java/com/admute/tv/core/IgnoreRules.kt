@@ -25,7 +25,7 @@ object IgnoreRules {
 
     /** Where a rule hit suppresses matching. */
     enum class Scope {
-        /** Only the same accessibility node / OCR text block is ignored (default, safest). */
+        /** Only the same accessibility node is ignored (default, safest). */
         SAME_TEXT,
 
         /** Any rule hit anywhere in a scan pass ignores the whole pass. */

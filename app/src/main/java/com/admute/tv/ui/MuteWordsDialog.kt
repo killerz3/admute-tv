@@ -12,7 +12,6 @@ import com.admute.tv.core.AdMuteCoordinator
 import com.admute.tv.core.MuteWords
 import com.admute.tv.databinding.DialogMuteWordsBinding
 import com.admute.tv.databinding.ItemMuteWordBinding
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
 /**
  * TV-first manager for custom mute words. Every change is saved immediately (and the matcher
@@ -35,7 +34,7 @@ class MuteWordsDialog(
         binding.btnWordsClear.setOnClickListener { confirmClearAll() }
         render(focusAfter = null)
 
-        dialog = MaterialAlertDialogBuilder(activity)
+        dialog = ZincDialogs.builder(activity)
             .setView(binding.root)
             .create()
             .also { d ->
@@ -139,7 +138,7 @@ class MuteWordsDialog(
     private fun confirmClearAll() {
         val count = words().size
         if (count == 0) return
-        MaterialAlertDialogBuilder(activity)
+        ZincDialogs.builder(activity)
             .setTitle(R.string.words_clear_all)
             .setMessage(activity.getString(R.string.words_clear_confirm, count))
             .setPositiveButton(R.string.words_clear_all) { _, _ ->

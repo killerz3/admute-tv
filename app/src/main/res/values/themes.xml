@@ -1,8 +1,33 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Dark Material Components theme (Theme.MaterialComponents.* without ".Light" is dark). -->
+    <!-- shadcn Zinc dark (Theme.MaterialComponents.* without ".Light" is dark). No neon accents. -->
     <style name="Theme.AdMuteTV" parent="Theme.MaterialComponents.NoActionBar">
+        <item name="colorPrimary">@color/zinc_50</item>
+        <item name="colorPrimaryVariant">@color/zinc_400</item>
+        <item name="colorOnPrimary">@color/zinc_950</item>
+        <item name="colorSecondary">@color/zinc_50</item>
+        <item name="colorSecondaryVariant">@color/zinc_400</item>
+        <item name="colorOnSecondary">@color/zinc_950</item>
+        <item name="colorSurface">@color/zinc_925</item>
+        <item name="colorOnSurface">@color/zinc_50</item>
+        <item name="colorError">@color/danger</item>
+        <item name="android:colorBackground">@color/zinc_950</item>
+        <item name="android:windowBackground">@color/zinc_950</item>
+        <item name="android:statusBarColor">@color/zinc_950</item>
+        <item name="android:navigationBarColor">@color/zinc_950</item>
+        <item name="android:textColorPrimary">@color/zinc_50</item>
+        <item name="android:textColorSecondary">@color/zinc_400</item>
+        <item name="android:textColorHint">@color/zinc_500</item>
+        <item name="android:colorControlActivated">@color/zinc_50</item>
+        <item name="android:colorControlNormal">@color/zinc_600</item>
+    </style>
+
+    <!--
+      Full-screen Custom Box Editor: no window chrome, darker canvas. It keeps its original palette
+      (sky-blue focus, slate surfaces) exactly as before the v1.2.0 redesign.
+    -->
+    <style name="Theme.AdMuteTV.Editor" parent="Theme.AdMuteTV">
         <item name="colorPrimary">@color/focus_blue</item>
         <item name="colorPrimaryVariant">@color/focus_blue_dark</item>
         <item name="colorOnPrimary">@color/bg</item>
@@ -13,32 +38,30 @@
         <item name="colorOnSurface">@color/text_primary</item>
         <item name="colorError">@color/red</item>
         <item name="android:colorBackground">@color/bg</item>
-        <item name="android:windowBackground">@color/bg</item>
-        <item name="android:statusBarColor">@color/bg</item>
-        <item name="android:navigationBarColor">@color/bg</item>
         <item name="android:textColorPrimary">@color/text_primary</item>
         <item name="android:textColorSecondary">@color/text_secondary</item>
-    </style>
-
-    <!-- Full-screen Custom Box Editor: no window chrome, darker canvas. -->
-    <style name="Theme.AdMuteTV.Editor" parent="Theme.AdMuteTV">
+        <item name="android:textColorHint">@color/text_secondary</item>
+        <item name="android:colorControlActivated">@color/focus_blue</item>
+        <item name="android:colorControlNormal">@color/text_secondary</item>
         <item name="android:windowBackground">@color/editor_bg</item>
         <item name="android:windowFullscreen">true</item>
         <item name="android:statusBarColor">@color/editor_bg</item>
         <item name="android:navigationBarColor">@color/editor_bg</item>
     </style>
 
-    <!-- Remote-clickable card container -->
-    <style name="Widget.AdMuteTV.Card" parent="">
-        <item name="android:background">@drawable/card_focus_bg</item>
-        <item name="android:orientation">vertical</item>
-        <item name="android:padding">20dp</item>
-        <item name="android:minHeight">112dp</item>
-        <item name="android:gravity">center_vertical</item>
-        <item name="android:defaultFocusHighlightEnabled" tools:targetApi="26">false</item>
+    <!-- Zinc-dark alert dialogs (used with MaterialAlertDialogBuilder + @drawable/dialog_bg). -->
+    <style name="ThemeOverlay.AdMuteTV.Dialog" parent="ThemeOverlay.MaterialComponents.MaterialAlertDialog">
+        <item name="colorPrimary">@color/zinc_50</item>
+        <item name="colorSurface">@color/zinc_925</item>
+        <item name="colorOnSurface">@color/zinc_50</item>
+        <item name="android:textColorPrimary">@color/zinc_50</item>
+        <item name="android:textColorSecondary">@color/zinc_400</item>
+        <item name="android:textColorHint">@color/zinc_500</item>
+        <item name="android:colorControlActivated">@color/zinc_50</item>
+        <item name="android:colorControlNormal">@color/zinc_600</item>
     </style>
 
-    <!-- Remote-clickable pill button (Unmute Now, dialog and editor actions) -->
+    <!-- Custom Box Editor toolbar / legacy pill button (unchanged; the editor still uses it). -->
     <style name="Widget.AdMuteTV.Button" parent="">
         <item name="android:background">@drawable/button_focus_bg</item>
         <item name="android:clickable">true</item>
@@ -66,39 +89,56 @@
         <item name="android:textSize">16sp</item>
     </style>
 
-    <!-- Toggleable suggestion chip (checked = activated state) -->
-    <style name="Widget.AdMuteTV.Chip" parent="Widget.AdMuteTV.Button">
-        <item name="android:background">@drawable/chip_focus_bg</item>
-        <item name="android:minHeight">48dp</item>
-        <item name="android:paddingStart">20dp</item>
-        <item name="android:paddingEnd">20dp</item>
-        <item name="android:paddingTop">8dp</item>
-        <item name="android:paddingBottom">8dp</item>
-        <item name="android:textSize">16sp</item>
-    </style>
-
-    <style name="Text.AdMuteTV.SectionLabel" parent="">
-        <item name="android:textColor">@color/text_secondary</item>
-        <item name="android:textSize">14sp</item>
-        <item name="android:textStyle">bold</item>
-        <item name="android:letterSpacing">0.12</item>
-    </style>
-
-    <!-- Small label above a card's value, e.g. "Unmute Delay" -->
-    <style name="Text.AdMuteTV.CardLabel" parent="">
-        <item name="android:textColor">@color/text_secondary</item>
-        <item name="android:textSize">16sp</item>
-        <item name="android:textStyle">bold</item>
-    </style>
-
-    <style name="Text.AdMuteTV.CardValue" parent="">
-        <item name="android:textColor">@color/text_primary</item>
-        <item name="android:textSize">22sp</item>
-        <item name="android:textStyle">bold</item>
-    </style>
-
-    <style name="Text.AdMuteTV.CardDesc" parent="">
-        <item name="android:textColor">@color/text_secondary</item>
+    <!-- Zinc compact button: header Skip Mute and every dialog action. -->
+    <style name="Widget.AdMuteTV.ButtonZinc" parent="">
+        <item name="android:background">@drawable/bg_button_zinc</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+        <item name="android:gravity">center</item>
+        <item name="android:minHeight">40dp</item>
+        <item name="android:paddingStart">16dp</item>
+        <item name="android:paddingEnd">16dp</item>
+        <item name="android:paddingTop">6dp</item>
+        <item name="android:paddingBottom">6dp</item>
+        <item name="android:textColor">@color/zinc_50</item>
         <item name="android:textSize">15sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:singleLine">true</item>
+        <item name="android:defaultFocusHighlightEnabled" tools:targetApi="26">false</item>
+    </style>
+
+    <!-- Toggleable suggestion chip (checked = activated state) -->
+    <style name="Widget.AdMuteTV.Chip" parent="Widget.AdMuteTV.ButtonZinc">
+        <item name="android:background">@drawable/chip_focus_bg</item>
+        <item name="android:minHeight">40dp</item>
+        <item name="android:paddingStart">16dp</item>
+        <item name="android:paddingEnd">16dp</item>
+        <item name="android:textSize">15sp</item>
+    </style>
+
+    <!-- Left Rail category -->
+    <style name="Widget.AdMuteTV.NavItem" parent="">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">48dp</item>
+        <item name="android:layout_marginBottom">4dp</item>
+        <item name="android:background">@drawable/bg_nav_item</item>
+        <item name="android:focusable">true</item>
+        <item name="android:clickable">true</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:paddingStart">16dp</item>
+        <item name="android:paddingEnd">12dp</item>
+        <item name="android:textColor">@color/nav_text</item>
+        <item name="android:textSize">17sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:singleLine">true</item>
+        <item name="android:defaultFocusHighlightEnabled" tools:targetApi="26">false</item>
+    </style>
+
+    <!-- Small caps label above a group, e.g. "RECENT ACTIVITY" -->
+    <style name="Text.AdMuteTV.SectionLabel" parent="">
+        <item name="android:textColor">@color/zinc_500</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:letterSpacing">0.08</item>
     </style>
 </resources>

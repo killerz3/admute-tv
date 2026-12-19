@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Left Rail label: zinc-50 when focused or active, zinc-400 otherwise. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:color="@color/zinc_50" android:state_focused="true" />
+    <item android:color="@color/zinc_50" android:state_selected="true" />
+    <item android:color="@color/zinc_400" />
+</selector>

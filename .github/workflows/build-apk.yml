@@ -34,28 +34,21 @@ jobs:
       - name: Accept Android SDK licenses
         run: yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
 
-      - name: Unit tests and release APKs (R8 + per-ABI splits)
+      - name: Unit tests and release APK (R8)
         run: gradle testDebugUnitTest assembleRelease --stacktrace
 
-      # AdMute TV is 100% on-device: fail if any dependency sneaks a network permission or
-      # ML Kit's telemetry upload components back into the merged manifest of ANY split APK.
+      # AdMute TV is 100% on-device: fail if any dependency sneaks a network permission into the
+      # merged manifest. v1.2.0+ has no native code, so one small universal APK fits every TV.
       - name: Verify zero network permissions, signing and R8 output
         run: |
           set -euo pipefail
-          APK_DIR=app/build/outputs/apk/release
-          shopt -s nullglob
-          APKS=("$APK_DIR"/*.apk)
-          if [ "${#APKS[@]}" -eq 0 ]; then
-            echo "::error::No release APKs found in $APK_DIR"
+          APK=app/build/outputs/apk/release/app-release.apk
+          if [ ! -s "$APK" ]; then
+            echo "::error::Signed release APK $APK is missing or empty (unsigned or not built?)"
+            ls -lh app/build/outputs/apk/release/ || true
             exit 1
           fi
-          for EXPECTED in armeabi-v7a arm64-v8a x86_64 universal; do
-            if [ ! -f "$APK_DIR/app-${EXPECTED}-release.apk" ]; then
-              echo "::error::Missing signed split APK app-${EXPECTED}-release.apk (unsigned or not built?)"
-              ls -lh "$APK_DIR"
-              exit 1
-            fi
-          done
+          ls -lh "$APK"
 
           APKANALYZER="${ANDROID_HOME}/cmdline-tools/latest/bin/apkanalyzer"
           if [ ! -x "$APKANALYZER" ]; then
@@ -71,6 +64,8 @@ jobs:
             exit 1
           fi
 
+          "$APKSIGNER" verify --print-certs "$APK"
+
           MAPPING=app/build/outputs/mapping/release/mapping.txt
           if [ ! -s "$MAPPING" ]; then
             echo "::error::R8 mapping file $MAPPING is missing or empty (minification did not run)"
@@ -78,39 +73,21 @@ jobs:
           fi
           echo "R8 mapping: $(wc -l < "$MAPPING") lines"
 
-          for APK in "${APKS[@]}"; do
-            echo "::group::$(basename "$APK")"
-            ls -lh "$APK"
-            case "$APK" in
-              *unsigned*) echo "::error::$APK is unsigned"; exit 1 ;;
-            esac
-            "$APKSIGNER" verify --print-certs "$APK"
+          PERMS="$("$APKANALYZER" manifest permissions "$APK")"
+          echo "Permissions:"
+          echo "$PERMS"
+          if grep -Eq 'android\.permission\.(INTERNET|ACCESS_NETWORK_STATE)([^A-Z_]|$)' <<< "$PERMS"; then
+            echo "::error::Network permission found in $APK (AdMute TV must stay 100% on-device)"
+            exit 1
+          fi
+          echo "OK: $(basename "$APK") is signed, R8-shrunk and has no INTERNET / ACCESS_NETWORK_STATE."
+          ls -lh "$APK"
 
-            echo "Native libs (compressed size column = stored compressed):"
-            unzip -v "$APK" 'lib/*' || { echo "::error::No native libs in $APK"; exit 1; }
-
-            PERMS="$("$APKANALYZER" manifest permissions "$APK")"
-            echo "Permissions:"
-            echo "$PERMS"
-            if grep -Eq 'android\.permission\.(INTERNET|ACCESS_NETWORK_STATE)([^A-Z_]|$)' <<< "$PERMS"; then
-              echo "::error::Network permission found in $APK (AdMute TV must stay 100% on-device)"
-              exit 1
-            fi
-            MANIFEST="$("$APKANALYZER" manifest print "$APK")"
-            if grep -Eq 'JobInfoSchedulerService|AlarmManagerSchedulerBroadcastReceiver|CctBackendFactory' <<< "$MANIFEST"; then
-              echo "::error::ML Kit telemetry upload components are still in the merged manifest of $APK"
-              exit 1
-            fi
-            echo "OK: $(basename "$APK") has no INTERNET / ACCESS_NETWORK_STATE and no telemetry upload components."
-            echo "::endgroup::"
-          done
-          ls -lh "$APK_DIR"/*.apk
-
-      - name: Upload release APKs
+      - name: Upload release APK
         uses: actions/upload-artifact@v4
         with:
-          name: admute-tv-release-apks
-          path: app/build/outputs/apk/release/*.apk
+          name: admute-tv-release-apk
+          path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
 
       - name: Upload R8 mapping
@@ -127,31 +104,26 @@ jobs:
         run: |
           set -euo pipefail
           TAG="${GITHUB_REF_NAME}"
-          APK_DIR=app/build/outputs/apk/release
           OUT=release-assets
+          NAME="admute-tv-${TAG}.apk"
           mkdir -p "$OUT"
+          cp app/build/outputs/apk/release/app-release.apk "$OUT/$NAME"
+          SIZE="$(ls -lh "$OUT/$NAME" | awk '{print $5}')"
+          SHA="$(sha256sum "$OUT/$NAME" | awk '{print $1}')"
           {
-            echo "Verified zero-network-permission Android TV APKs built by GitHub Actions (R8-shrunk, per-ABI)."
+            echo "Verified zero-network-permission Android TV APK built by GitHub Actions (R8-shrunk, no native code)."
+            echo
+            echo "One universal APK for every Android TV (ARM32, ARM64, x86_64)."
             echo
             echo "| APK | Size | SHA-256 |"
             echo "|---|---|---|"
+            echo "| \`${NAME}\` | ${SIZE} | \`${SHA}\` |"
           } > release-notes.md
-          for ABI in arm64-v8a armeabi-v7a x86_64 universal; do
-            NAME="admute-tv-${TAG}-${ABI}.apk"
-            cp "$APK_DIR/app-${ABI}-release.apk" "$OUT/$NAME"
-            SIZE="$(ls -lh "$OUT/$NAME" | awk '{print $5}')"
-            SHA="$(sha256sum "$OUT/$NAME" | awk '{print $1}')"
-            echo "| \`${NAME}\` | ${SIZE} | \`${SHA}\` |" >> release-notes.md
-          done
-          {
-            echo
-            echo "Not sure which one? Run \`adb shell getprop ro.product.cpu.abi\` on your TV, or grab **universal**."
-          } >> release-notes.md
           cat release-notes.md
           if gh release view "${TAG}" >/dev/null 2>&1; then
-            gh release upload "${TAG}" "$OUT"/*.apk --clobber
+            gh release upload "${TAG}" "$OUT/$NAME" --clobber
           else
-            gh release create "${TAG}" "$OUT"/*.apk \
+            gh release create "${TAG}" "$OUT/$NAME" \
               --title "AdMute TV ${TAG}" \
               --notes-file release-notes.md \
               --generate-notes

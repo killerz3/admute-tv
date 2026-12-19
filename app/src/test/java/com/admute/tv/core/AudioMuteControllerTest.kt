@@ -15,7 +15,9 @@ class AudioMuteControllerTest {
         var level: Int = 10,
         val max: Int = 15,
         val reportsMute: Boolean = true,
-        var fixed: Boolean = false
+        var fixed: Boolean = false,
+        var playing: Boolean = false,
+        var failMusicActive: Boolean = false
     ) : AudioBackend {
         val calls = mutableListOf<String>()
 
@@ -35,6 +37,11 @@ class AudioMuteControllerTest {
             muted = false
         }
         override fun isVolumeFixed(): Boolean = fixed
+        // Like AudioManager.isMusicActive(): independent of mute / volume (frames keep flowing).
+        override fun isMusicActive(): Boolean {
+            if (failMusicActive) throw IllegalStateException("audio service died")
+            return playing
+        }
     }
 
     private class MemoryStore(var state: MuteRecoveryState? = null) : MuteRecoveryStore {
@@ -64,12 +71,12 @@ class AudioMuteControllerTest {
     }
 
     @Test
-    fun duckThenUnmuteRestoresVolume() {
+    fun reduceToZeroThenUnmuteRestoresVolume() {
         val audio = FakeAudio(level = 12)
         val c = AudioMuteController(audio)
-        assertTrue(c.mute(MuteMode.DUCK))
+        assertTrue(c.mute(MuteMode.REDUCE, reducePercent = 0))
         assertEquals(0, audio.level)
-        assertEquals(MuteMode.DUCK, c.currentMode)
+        assertEquals(MuteMode.REDUCE, c.currentMode)
 
         c.unmute()
         assertEquals(12, audio.level)
@@ -99,11 +106,54 @@ class AudioMuteControllerTest {
     }
 
     @Test
+    fun reduceToZeroWorksEvenAtVolumeOne() {
+        val audio = FakeAudio(level = 1)
+        val c = AudioMuteController(audio)
+        assertTrue(c.mute(MuteMode.REDUCE, reducePercent = 0))
+        assertEquals(0, audio.level)
+        c.unmute()
+        assertEquals(1, audio.level)
+    }
+
+    @Test
+    fun reduceToZeroWhenAlreadySilentChangesNothing() {
+        val audio = FakeAudio(level = 0)
+        val c = AudioMuteController(audio)
+        assertFalse(c.mute(MuteMode.REDUCE, reducePercent = 0))
+        assertNull(c.currentMode)
+        assertTrue(audio.calls.isEmpty())
+    }
+
+    @Test
+    fun everySliderStopLowersAndRestores() {
+        for (pct in VolumeMath.REDUCE_PERCENT_OPTIONS) {
+            val audio = FakeAudio(level = 15, max = 15)
+            val c = AudioMuteController(audio)
+            assertTrue("pct=$pct", c.mute(MuteMode.REDUCE, reducePercent = pct))
+            assertEquals("pct=$pct", VolumeMath.calculateReducedVolume(15, 15, pct), audio.level)
+            assertTrue("pct=$pct quieter", audio.level < 15)
+            c.unmute()
+            assertEquals("pct=$pct restored", 15, audio.level)
+        }
+    }
+
+    @Test
+    fun legacyLowerToZeroRecoveryRecordStillRestores() {
+        // A v1.1 process died holding "DUCK"; the record now loads as REDUCE and restores the same way.
+        val mode = MuteMode.fromName(MuteMode.LEGACY_LOWER_TO_ZERO_NAME)
+        assertEquals(MuteMode.REDUCE, mode)
+        val audio = FakeAudio(level = 0)
+        val store = MemoryStore(MuteRecoveryState(mode!!, savedVolume = 11, appliedVolume = 0, muteConfirmed = false))
+        assertTrue(AudioMuteController(audio, store).recoverFromPreviousProcess())
+        assertEquals(11, audio.level)
+    }
+
+    @Test
     fun secondMuteWhileHoldingIsIgnored() {
         val audio = FakeAudio()
         val c = AudioMuteController(audio)
         assertTrue(c.mute(MuteMode.MUTE))
-        assertFalse(c.mute(MuteMode.DUCK))
+        assertFalse(c.mute(MuteMode.REDUCE, reducePercent = 0))
         assertEquals(listOf("ADJUST_MUTE"), audio.calls)
     }
 
@@ -172,10 +222,10 @@ class AudioMuteControllerTest {
     // ------------------------------------------- user override during an ad
 
     @Test
-    fun volumeUpDuringDuckIsUserOverrideAndRespected() {
+    fun volumeUpDuringReduceToZeroIsUserOverrideAndRespected() {
         val audio = FakeAudio(level = 12)
         val c = AudioMuteController(audio)
-        c.mute(MuteMode.DUCK)
+        c.mute(MuteMode.REDUCE, reducePercent = 0)
         audio.level = 5 // user pressed Volume Up during the ad
 
         assertTrue(c.userOverrode())
@@ -223,8 +273,8 @@ class AudioMuteControllerTest {
     fun muteIsPersistedAndClearedOnUnmute() {
         val store = MemoryStore()
         val c = AudioMuteController(FakeAudio(level = 12), store)
-        c.mute(MuteMode.DUCK)
-        assertEquals(MuteRecoveryState(MuteMode.DUCK, savedVolume = 12, appliedVolume = 0, muteConfirmed = false), store.state)
+        c.mute(MuteMode.REDUCE, reducePercent = 0)
+        assertEquals(MuteRecoveryState(MuteMode.REDUCE, savedVolume = 12, appliedVolume = 0, muteConfirmed = false), store.state)
         c.unmute()
         assertNull(store.state)
     }
@@ -242,11 +292,11 @@ class AudioMuteControllerTest {
     }
 
     @Test
-    fun recoveryRestoresVolumeDuckedByDeadProcess() {
+    fun recoveryRestoresVolumeLoweredToZeroByDeadProcess() {
         val audio = FakeAudio(level = 12)
         val store = MemoryStore()
-        AudioMuteController(audio, store).mute(MuteMode.DUCK)
-        // ... process killed while holding the duck; a new process starts:
+        AudioMuteController(audio, store).mute(MuteMode.REDUCE, reducePercent = 0)
+        // ... process killed while holding the lowered volume; a new process starts:
         val fresh = AudioMuteController(audio, store)
         assertTrue(fresh.recoverFromPreviousProcess())
         assertEquals(12, audio.level)
@@ -283,7 +333,7 @@ class AudioMuteControllerTest {
     @Test
     fun recoveryRespectsVolumeChangedSinceTheCrash() {
         val audio = FakeAudio(level = 7)
-        val store = MemoryStore(MuteRecoveryState(MuteMode.DUCK, savedVolume = 12, appliedVolume = 0, muteConfirmed = false))
+        val store = MemoryStore(MuteRecoveryState(MuteMode.REDUCE, savedVolume = 12, appliedVolume = 0, muteConfirmed = false))
         assertTrue(AudioMuteController(audio, store).recoverFromPreviousProcess())
         assertEquals(7, audio.level)
         assertTrue(audio.calls.isEmpty())
@@ -300,7 +350,7 @@ class AudioMuteControllerTest {
     @Test
     fun controllerWorksNormallyAfterRecovery() {
         val audio = FakeAudio(level = 0)
-        val store = MemoryStore(MuteRecoveryState(MuteMode.DUCK, savedVolume = 8, appliedVolume = 0, muteConfirmed = false))
+        val store = MemoryStore(MuteRecoveryState(MuteMode.REDUCE, savedVolume = 8, appliedVolume = 0, muteConfirmed = false))
         val c = AudioMuteController(audio, store)
         c.recoverFromPreviousProcess()
         assertEquals(8, audio.level)
@@ -321,8 +371,10 @@ class AudioMuteControllerTest {
     @Test
     fun statusToastsGoThroughNotifier() {
         val messages = mutableListOf<String>()
-        val c = AudioMuteController(FakeAudio(), notify = { messages += it })
+        val clock = Clock(0)
+        val c = AudioMuteController(FakeAudio(), notify = { messages += it }, clock = clock)
         c.mute(MuteMode.MUTE, showToast = true)
+        clock.now += AudioMuteController.MIN_TOAST_GAP_MS
         c.unmute(showToast = true)
         assertEquals(listOf(AudioMuteController.MSG_SILENCED, AudioMuteController.MSG_RESTORED), messages)
     }
@@ -338,5 +390,95 @@ class AudioMuteControllerTest {
             "Quiet · Skip" // res/values/strings.xml overlay_reduced
         )
         for (text in own) assertFalse(text, strictest.match(text).matched)
+    }
+
+    // ------------------------------------------------------------ playback (isMusicActive)
+
+    @Test
+    fun isMusicActiveReflectsBackend() {
+        val audio = FakeAudio(playing = false)
+        val c = AudioMuteController(audio)
+        assertFalse(c.isMusicActive())
+        audio.playing = true
+        assertTrue(c.isMusicActive())
+    }
+
+    @Test
+    fun isMusicActiveStaysTrueWhileWeHoldTheMute() {
+        for (mode in MuteMode.values()) {
+            val audio = FakeAudio(playing = true, level = 10)
+            val c = AudioMuteController(audio)
+            assertTrue(c.mute(mode))
+            assertTrue("$mode: muting must not look like stopped playback", c.isMusicActive())
+            c.unmute()
+            assertTrue(c.isMusicActive())
+        }
+    }
+
+    @Test
+    fun isMusicActiveFailureReadsAsNotPlaying() {
+        val c = AudioMuteController(FakeAudio(playing = true, failMusicActive = true))
+        assertFalse(c.isMusicActive())
+    }
+
+    // ------------------------------------------------------------ toast rate limiting
+
+    private class Clock(var now: Long = 0L) : () -> Long {
+        override fun invoke(): Long = now
+    }
+
+    @Test
+    fun toastsAreRateLimited() {
+        val audio = FakeAudio()
+        val toasts = mutableListOf<String>()
+        val clock = Clock(1_000)
+        val c = AudioMuteController(audio, notify = { toasts += it }, clock = clock)
+
+        assertTrue(c.mute(MuteMode.MUTE, showToast = true))
+        assertEquals(listOf(AudioMuteController.MSG_SILENCED), toasts)
+
+        clock.now += 2_000 // flap: restored 2 s later
+        c.unmute(showToast = true)
+        clock.now += 1_000 // and silenced again 1 s after that
+        assertTrue(c.mute(MuteMode.MUTE, showToast = true))
+        assertEquals("no toast spam inside the gap", 1, toasts.size)
+        assertTrue(audio.muted) // audio itself is still handled every time
+
+        clock.now += AudioMuteController.MIN_TOAST_GAP_MS
+        c.unmute(showToast = true)
+        assertEquals(listOf(AudioMuteController.MSG_SILENCED, AudioMuteController.MSG_RESTORED), toasts)
+    }
+
+    @Test
+    fun toastExactlyAtTheGapIsShown() {
+        val toasts = mutableListOf<String>()
+        val clock = Clock(0)
+        val c = AudioMuteController(FakeAudio(), notify = { toasts += it }, clock = clock)
+        c.mute(MuteMode.MUTE, showToast = true)
+        clock.now = AudioMuteController.MIN_TOAST_GAP_MS
+        c.unmute(showToast = true)
+        assertEquals(2, toasts.size)
+    }
+
+    @Test
+    fun suppressedToastsDoNotExtendTheGap() {
+        val toasts = mutableListOf<String>()
+        val clock = Clock(0)
+        val c = AudioMuteController(FakeAudio(), notify = { toasts += it }, clock = clock)
+        c.mute(MuteMode.MUTE, showToast = true) // t=0 shown
+        clock.now = 4_000
+        c.unmute(showToast = true) // suppressed
+        clock.now = 5_000
+        c.mute(MuteMode.MUTE, showToast = true) // 5 s after the last SHOWN toast
+        assertEquals(listOf(AudioMuteController.MSG_SILENCED, AudioMuteController.MSG_SILENCED), toasts)
+    }
+
+    @Test
+    fun noToastWhenNotRequested() {
+        val toasts = mutableListOf<String>()
+        val c = AudioMuteController(FakeAudio(), notify = { toasts += it }, clock = Clock(0))
+        c.mute(MuteMode.MUTE, showToast = false)
+        c.unmute(showToast = false)
+        assertTrue(toasts.isEmpty())
     }
 }

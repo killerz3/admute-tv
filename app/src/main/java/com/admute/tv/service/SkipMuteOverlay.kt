@@ -83,16 +83,17 @@ object SkipMuteOverlay : AdMuteCoordinator.SkipOverlayHost {
         val dp = context.resources.displayMetrics.density
         return TextView(context).apply {
             text = label
-            setTextColor(0xFFF1F5F9.toInt())
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding((22 * dp).toInt(), (10 * dp).toInt(), (22 * dp).toInt(), (10 * dp).toInt())
+            // Zinc-dark pill matching the app: zinc-50 text on ~90% zinc-950, zinc-800 hairline.
+            setTextColor(0xFFFAFAFA.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setPadding((18 * dp).toInt(), (8 * dp).toInt(), (18 * dp).toInt(), (8 * dp).toInt())
             background = GradientDrawable().apply {
                 cornerRadius = 999f
-                setColor(0xB30F141E.toInt()) // ~70% opaque app background
-                setStroke((1 * dp).toInt().coerceAtLeast(1), 0x66F59E0B)
+                setColor(0xE6121215.toInt())
+                setStroke((1 * dp).toInt().coerceAtLeast(1), 0xFF27272A.toInt())
             }
-            alpha = 0.92f
+            alpha = 0.95f
             isFocusable = false
             contentDescription = context.getString(R.string.overlay_skip_cd)
             setOnClickListener { v -> AdMuteCoordinator.skipCurrentMute(v.context) }

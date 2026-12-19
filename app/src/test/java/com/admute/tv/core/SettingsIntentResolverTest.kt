@@ -3,6 +3,7 @@ package com.admute.tv.core
 import com.admute.tv.core.SettingsIntentResolver.ACTION_ACCESSIBILITY_SETTINGS
 import com.admute.tv.core.SettingsIntentResolver.ACTION_ACCESSIBILITY_TV_OEM_LINK
 import com.admute.tv.core.SettingsIntentResolver.ACTION_MANAGE_OVERLAY_PERMISSION
+import com.admute.tv.core.SettingsIntentResolver.ACTION_NOTIFICATION_LISTENER_SETTINGS
 import com.admute.tv.core.SettingsIntentResolver.ACTION_SETTINGS
 import com.admute.tv.core.SettingsIntentResolver.IntentSpec
 import com.admute.tv.core.SettingsIntentResolver.ResolvedTarget
@@ -26,10 +27,22 @@ class SettingsIntentResolverTest {
         "com.google.android.tv.frameworkpackagestubs.Stubs\$SettingsStub",
     )
     private val emptyStub = ResolvedTarget("com.android.tv.settings", "com.android.tv.settings.EmptyStubActivity")
+    /** MiTV-AXSO2: resolves fine but closes itself after ~0.5 s (v1.1.2 regression). */
     private val tvOemA11y = ResolvedTarget(
         "com.android.tv.settings",
         "com.android.tv.settings.oemlink.AccessibilitySettingsActivity",
     )
+    /** A real TV accessibility screen behind the OEM link on other ROMs. */
+    private val tvRealA11y = ResolvedTarget(
+        "com.android.tv.settings",
+        "com.android.tv.settings.accessibility.AccessibilityActivity",
+    )
+    /** MiTV-AXSO2: ACTION_NOTIFICATION_LISTENER_SETTINGS (exported=true). */
+    private val tvNotificationAccess = ResolvedTarget(
+        "com.android.tv.settings",
+        "com.android.tv.settings.privacy.NotificationAccessActivity",
+    )
+    private val notificationListener = IntentSpec(ACTION_NOTIFICATION_LISTENER_SETTINGS)
     private val tvMainSettings = ResolvedTarget("com.android.tv.settings", "com.android.tv.settings.MainSettings")
     private val phoneA11y = ResolvedTarget(
         "com.android.settings",
@@ -80,12 +93,21 @@ class SettingsIntentResolverTest {
 
     @Test
     fun rejectsUnexportedActivity() {
-        assertTrue(SettingsIntentResolver.isStubTarget(tvOemA11y.copy(exported = false)))
+        assertTrue(SettingsIntentResolver.isStubTarget(tvRealA11y.copy(exported = false)))
+    }
+
+    @Test
+    fun rejectsSelfClosingOemLinkTrampolines() {
+        assertTrue(SettingsIntentResolver.isStubTarget(tvOemA11y))
+        assertTrue(SettingsIntentResolver.isStubTarget(ResolvedTarget("com.oem.settings", "com.oem.settings.OemLink.Foo")))
+        assertTrue(SettingsIntentResolver.isStubTarget(ResolvedTarget("com.oem.settings", "com.oem.settings.OEMLINK.A11y")))
+        // "oemlink" only as part of a class name, not a package segment, is not a trampoline.
+        assertFalse(SettingsIntentResolver.isStubTarget(ResolvedTarget("com.oem", "com.oem.settings.OemLinkSettings")))
     }
 
     @Test
     fun acceptsRealSettingsActivities() {
-        for (t in listOf(tvOemA11y, tvMainSettings, phoneA11y, tvSystemAlert)) {
+        for (t in listOf(tvRealA11y, tvMainSettings, phoneA11y, tvSystemAlert, tvNotificationAccess)) {
             assertFalse("$t should be usable", SettingsIntentResolver.isStubTarget(t))
         }
         // "stubs" only in a package segment doesn't make a real class a stub.
@@ -95,10 +117,22 @@ class SettingsIntentResolverTest {
     // ------------------------------------------------------------------ accessibility
 
     @Test
-    fun xiaomiMiTvSkipsStubAndOpensTvOemLinkWithoutGuidance() {
+    fun xiaomiMiTvSkipsStubAndOemLinkAndOpensSettingsWithGuidance() {
+        // Verified on MiTV-AXSO2: the standard action is a frameworkpackagestubs stub and the OEM
+        // link is a .oemlink. trampoline that bounces straight back, so Settings home + toast.
         val resolver = resolverOf(
             a11y(ACTION_ACCESSIBILITY_SETTINGS) to googleTvStub,
             a11y(ACTION_ACCESSIBILITY_TV_OEM_LINK) to tvOemA11y,
+            a11y(ACTION_SETTINGS) to tvMainSettings,
+        )
+        assertOpens(SettingsIntentResolver.resolveAccessibility(resolver), a11y(ACTION_SETTINGS), true)
+    }
+
+    @Test
+    fun realOemLinkTargetIsStillUsed() {
+        val resolver = resolverOf(
+            a11y(ACTION_ACCESSIBILITY_SETTINGS) to googleTvStub,
+            a11y(ACTION_ACCESSIBILITY_TV_OEM_LINK) to tvRealA11y,
             a11y(ACTION_SETTINGS) to tvMainSettings,
         )
         assertOpens(SettingsIntentResolver.resolveAccessibility(resolver), a11y(ACTION_ACCESSIBILITY_TV_OEM_LINK), false)
@@ -146,7 +180,7 @@ class SettingsIntentResolverTest {
     fun unexportedAccessibilityTargetIsSkipped() {
         val resolver = resolverOf(
             a11y(ACTION_ACCESSIBILITY_SETTINGS) to phoneA11y.copy(exported = false),
-            a11y(ACTION_ACCESSIBILITY_TV_OEM_LINK) to tvOemA11y,
+            a11y(ACTION_ACCESSIBILITY_TV_OEM_LINK) to tvRealA11y,
         )
         assertOpens(SettingsIntentResolver.resolveAccessibility(resolver), a11y(ACTION_ACCESSIBILITY_TV_OEM_LINK), false)
     }
@@ -197,7 +231,7 @@ class SettingsIntentResolverTest {
     fun launchFallsThroughWhenFirstCandidateThrowsSecurityException() {
         val resolver = resolverOf(
             a11y(ACTION_ACCESSIBILITY_SETTINGS) to phoneA11y,
-            a11y(ACTION_ACCESSIBILITY_TV_OEM_LINK) to tvOemA11y,
+            a11y(ACTION_ACCESSIBILITY_TV_OEM_LINK) to tvRealA11y,
             a11y(ACTION_SETTINGS) to tvMainSettings,
         )
         val attempts = mutableListOf<IntentSpec>()
@@ -214,7 +248,7 @@ class SettingsIntentResolverTest {
     fun launchFallsThroughWhenLauncherReportsFailure() {
         val resolver = resolverOf(
             a11y(ACTION_ACCESSIBILITY_SETTINGS) to googleTvStub,
-            a11y(ACTION_ACCESSIBILITY_TV_OEM_LINK) to tvOemA11y,
+            a11y(ACTION_ACCESSIBILITY_TV_OEM_LINK) to tvRealA11y,
             a11y(ACTION_SETTINGS) to tvMainSettings,
         )
         val attempts = mutableListOf<IntentSpec>()
@@ -248,5 +282,50 @@ class SettingsIntentResolverTest {
         ) { called = it; true }
         assertSame(Result.Unavailable, result)
         assertNull(called)
+    }
+
+    // ------------------------------------------------------------------ notification access
+
+    @Test
+    fun notificationListenerCandidateOrder() {
+        val c = SettingsIntentResolver.notificationListenerCandidates()
+        assertEquals(listOf(ACTION_NOTIFICATION_LISTENER_SETTINGS, ACTION_SETTINGS), c.map { it.spec.action })
+        assertEquals(listOf(false, true), c.map { it.fallbackGuidance })
+        assertEquals("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS", ACTION_NOTIFICATION_LISTENER_SETTINGS)
+    }
+
+    @Test
+    fun xiaomiMiTvOpensNotificationAccessDirectly() {
+        val resolver = resolverOf(
+            notificationListener to tvNotificationAccess,
+            a11y(ACTION_SETTINGS) to tvMainSettings,
+        )
+        assertOpens(SettingsIntentResolver.resolveNotificationListener(resolver), notificationListener, false)
+    }
+
+    @Test
+    fun stubbedNotificationAccessFallsBackToSettingsWithGuidance() {
+        for (bad in listOf(null, googleTvStub, emptyStub, tvNotificationAccess.copy(exported = false),
+            ResolvedTarget("com.android.tv.settings", "com.android.tv.settings.oemlink.NotificationAccess"))) {
+            val resolver = resolverOf(notificationListener to bad, a11y(ACTION_SETTINGS) to tvMainSettings)
+            assertOpens(SettingsIntentResolver.resolveNotificationListener(resolver), a11y(ACTION_SETTINGS), true)
+        }
+    }
+
+    @Test
+    fun notificationAccessUnavailableShowsAdbHint() {
+        val resolver = resolverOf(notificationListener to googleTvStub, a11y(ACTION_SETTINGS) to googleTvStub)
+        assertSame(Result.Unavailable, SettingsIntentResolver.resolveNotificationListener(resolver))
+        assertSame(Result.Unavailable, SettingsIntentResolver.resolveNotificationListener { null })
+    }
+
+    @Test
+    fun notificationLaunchFallsThroughOnSecurityException() {
+        val resolver = resolverOf(notificationListener to tvNotificationAccess, a11y(ACTION_SETTINGS) to tvMainSettings)
+        val result = SettingsIntentResolver.launchFirst(
+            SettingsIntentResolver.notificationListenerCandidates(),
+            resolver,
+        ) { spec -> if (spec == notificationListener) throw SecurityException("guarded") else true }
+        assertOpens(result, a11y(ACTION_SETTINGS), true)
     }
 }

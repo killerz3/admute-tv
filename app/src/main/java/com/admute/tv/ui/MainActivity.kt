@@ -1,19 +1,22 @@
 package com.admute.tv.ui
 
-import android.Manifest
-import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.content.res.ColorStateList
 import android.net.Uri
-import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Bundle
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
+import android.view.ViewGroup
+import android.widget.LinearLayout
+import android.widget.Space
 import android.widget.TextView
 import android.widget.Toast
-import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.ColorRes
+import androidx.annotation.StringRes
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.isVisible
@@ -21,47 +24,66 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.admute.tv.R
+import com.admute.tv.core.ActivityEntry
 import com.admute.tv.core.AdMuteCoordinator
 import com.admute.tv.core.AdMuteStatus
 import com.admute.tv.core.DetectionSource
-import com.admute.tv.core.IgnoreRules
 import com.admute.tv.core.MuteMode
-import com.admute.tv.core.MuteWords
 import com.admute.tv.core.OverlayPosition
 import com.admute.tv.core.Prefs
 import com.admute.tv.core.ScanMode
 import com.admute.tv.core.SettingsIntentResolver
+import com.admute.tv.core.SnoozeController
+import com.admute.tv.core.TestMuteResult
 import com.admute.tv.core.VolumeMath
 import com.admute.tv.databinding.ActivityMainBinding
 import com.admute.tv.service.AdAccessibilityService
-import com.admute.tv.service.ScreenOcrService
+import com.admute.tv.service.AdMediaSessionListener
 import com.admute.tv.service.SkipMuteOverlay
-import java.util.Locale
+import com.admute.tv.ui.widget.PillSwitch
+import com.admute.tv.ui.widget.SegmentedControl
+import com.admute.tv.ui.widget.SettingRow
+import com.admute.tv.ui.widget.StatusDot
+import com.admute.tv.ui.widget.StepSliderView
+import java.util.Date
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * Single-screen, D-pad friendly control panel for AdMute TV.
- * All state lives in [AdMuteCoordinator] / [Prefs]; this class only renders and edits it.
+ * AdMute TV settings, laid out like the Android TV Settings app: a compact header, a Left
+ * Navigation Rail with four categories and a right pane of grouped rows.
+ *
+ * D-pad model: Up / Down move through the rail or through the visible rows of the active
+ * category. Right on a rail item enters the pane; Left on any row returns to the active rail item
+ * (sliders and segmented controls first use Left / Right to change their value, and hand focus
+ * back to the rail at their minimum). All state lives in [AdMuteCoordinator] / [Prefs].
  */
 class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
+    private lateinit var navItems: List<TextView>
+    private lateinit var sections: List<LinearLayout>
+    private var activeTab = TAB_PROTECTION
 
-    private val notificationPermissionLauncher =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) {
-            // Proceed either way: the capture service still works if the notification is hidden.
-            launchScreenCapturePrompt()
-        }
+    /** Re-reads state into each row. */
+    private val binders = ArrayList<() -> Unit>()
+    /** Focusable rows per category, in D-pad order (Recent Activity rows are added at link time). */
+    private val focusOrder = List(TAB_COUNT) { ArrayList<View>() }
+    /** Row groups, so dividers can follow row visibility. */
+    private val groups = ArrayList<LinearLayout>()
 
-    private val screenCaptureLauncher =
-        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-            val data = result.data
-            if (result.resultCode == Activity.RESULT_OK && data != null) {
-                ScreenOcrService.start(this, result.resultCode, data)
-            } else {
-                toast(R.string.toast_capture_denied)
-            }
-        }
+    private lateinit var rowReduce: SettingRow
+    private lateinit var fixedVolumeNote: TextView
+    private lateinit var rowOverlayCorner: SettingRow
+    private lateinit var activityGroup: LinearLayout
+    private lateinit var activityEmpty: TextView
+    private lateinit var btnClearActivity: TextView
+    private val activityRows = ArrayList<SettingRow>()
+    private var renderedActivity: List<ActivityEntry>? = null
+
+    private var lastStatus = AdMuteStatus()
+    private var accessibilityOn = false
+    private var mediaEnabled = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -71,83 +93,733 @@ class MainActivity : AppCompatActivity() {
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        setupClickListeners()
-        renderAll()
+        navItems = listOf(binding.navProtection, binding.navAudio, binding.navApps, binding.navSystem)
+        sections = listOf(binding.sectionProtection, binding.sectionAudio, binding.sectionApps, binding.sectionSystem)
 
-        // Sensible default focus for the remote: the master switch (not after rotation/recreate).
-        if (savedInstanceState == null) binding.cardMaster.requestFocus()
+        setupHeader()
+        setupRail()
+        buildProtection()
+        buildAudio()
+        buildAppsAndRules()
+        buildActivityAndSystem()
+
+        val tab = savedInstanceState?.getInt(STATE_TAB, TAB_PROTECTION)?.coerceIn(0, TAB_COUNT - 1) ?: TAB_PROTECTION
+        selectTab(tab, force = true)
+        renderAll()
+        if (savedInstanceState == null) navItems[tab].requestFocus()
 
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 AdMuteCoordinator.status.collect { renderAll(it) }
             }
         }
+        // Keeps "Paused · 28m left" and ongoing Recent Activity entries fresh while visible.
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (true) {
+                    delay(TICK_MS)
+                    renderAll()
+                }
+            }
+        }
     }
 
     override fun onResume() {
         super.onResume()
-        // Screen OCR ignores frames while AdMute's own UI is on screen (no self-muting).
-        AdMuteCoordinator.onAppActivityResumed()
-        // The user may have just toggled Accessibility / the overlay permission in system settings,
-        // or edited custom boxes. reloadConfig also re-syncs the overlay with the new permission.
+        // The user may have just toggled Accessibility, Notification access or the overlay
+        // permission in system settings, or edited custom boxes.
         AdMuteCoordinator.reloadConfig(this)
         renderAll()
     }
 
-    override fun onPause() {
-        AdMuteCoordinator.onAppActivityPaused()
-        super.onPause()
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putInt(STATE_TAB, activeTab)
     }
 
-    // ---------------------------------------------------------------- actions
+    // ------------------------------------------------------------------ header & rail
 
-    private fun setupClickListeners() = with(binding) {
-        // "Skip Mute": unmute now and stay unmuted for the rest of this ad break.
-        btnUnmute.setOnClickListener { AdMuteCoordinator.skipCurrentMute(this@MainActivity) }
+    private fun setupHeader() {
+        binding.btnSkipMute.setOnClickListener { AdMuteCoordinator.skipCurrentMute(this) }
+        binding.tvRailFooter.text = getString(R.string.rail_footer_fmt, versionName())
+    }
 
-        cardMaster.setOnClickListener { edit { masterEnabled = !masterEnabled } }
-        cardAccessibility.setOnClickListener { openAccessibilitySettings() }
-        cardOcr.setOnClickListener { onOcrCardClicked() }
-
-        cardScanMode.setOnClickListener {
-            edit { scanMode = scanMode.next() }
-            val p = prefs()
-            if (p.scanMode == ScanMode.CUSTOM_BOXES && p.customBoxes.isEmpty()) {
-                toast(R.string.toast_custom_needs_boxes, Toast.LENGTH_LONG)
+    private fun setupRail() {
+        navItems.forEachIndexed { i, nav ->
+            nav.setOnFocusChangeListener { _, hasFocus -> if (hasFocus) selectTab(i) }
+            nav.setOnClickListener { focusPane() }
+            nav.setOnKeyListener { _, keyCode, event ->
+                if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
+                when (keyCode) {
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                        focusPane()
+                        true
+                    }
+                    KeyEvent.KEYCODE_DPAD_LEFT -> true // nothing to the left of the rail
+                    else -> false
+                }
             }
         }
-        cardCustomBoxes.setOnClickListener {
-            startActivity(Intent(this@MainActivity, CustomBoxActivity::class.java))
+    }
+
+    private fun selectTab(index: Int, force: Boolean = false) {
+        if (index == activeTab && !force) return
+        activeTab = index
+        sections.forEachIndexed { i, s -> s.isVisible = i == index }
+        navItems.forEachIndexed { i, n -> n.isSelected = i == index }
+        binding.tvPaneTitle.setText(TAB_TITLES[index])
+        binding.paneScroll.scrollTo(0, 0)
+        linkFocus()
+    }
+
+    /** Moves focus from the rail into the first visible row of the active category. */
+    private fun focusPane() {
+        focusables(activeTab).firstOrNull()?.requestFocus()
+    }
+
+    // ------------------------------------------------------------------ Protection
+
+    private fun buildProtection() {
+        val t = TAB_PROTECTION
+        val g = group(t)
+        addRow(t, g, toggleRow(R.string.row_auto_mute, null, { masterEnabled }) { masterEnabled = it })
+        addRow(t, g, statusRow(
+            R.string.row_accessibility, R.string.row_accessibility_sub,
+            onClick = ::openAccessibilitySettings,
+            state = { if (accessibilityOn) Status.ACTIVE else Status.OFF },
+        ))
+        addRow(t, g, statusRow(
+            R.string.row_media_session, R.string.row_media_session_sub,
+            onClick = ::openNotificationAccessSettings,
+            state = {
+                when {
+                    lastStatus.mediaSessionActive -> Status.ACTIVE
+                    mediaEnabled -> Status.STARTING
+                    else -> Status.OFF
+                }
+            },
+        ))
+        addRow(t, g, toggleRow(R.string.row_auto_skip, R.string.row_auto_skip_sub, { autoSkipAds }) { autoSkipAds = it })
+        addRow(t, g, toggleRow(R.string.row_playback_guard, R.string.row_playback_guard_sub, { requireActivePlayback }) {
+            requireActivePlayback = it
+        })
+
+        val pause = SettingRow(this)
+        val dot = StatusDot(this).apply { setColorRes(R.color.status_amber) }
+        val value = valueText()
+        pause.trailing.addView(dot)
+        pause.trailing.addView(value, marginStart(8))
+        pause.setOnClickListener {
+            if (snoozeRemainingMs() > 0L) {
+                AdMuteCoordinator.resumeFromPause(this)
+            } else {
+                AdMuteCoordinator.pauseFor(this, SnoozeController.DEFAULT_PAUSE_MS)
+            }
+            renderAll()
         }
-        cardAudioAction.setOnClickListener { edit { muteMode = muteMode.next() } }
-        cardReduceLevel.setOnClickListener {
-            edit { reduceVolumePercent = VolumeMath.nextPercent(reduceVolumePercent) }
+        binders += {
+            val left = snoozeRemainingMs()
+            if (left > 0L) {
+                pause.setTitle(getString(R.string.row_resume_now))
+                pause.setSubtitle(getString(R.string.paused_minutes_left_fmt, SnoozeController.remainingMinutes(left)))
+                dot.isVisible = true
+                value.text = getString(R.string.state_paused)
+            } else {
+                pause.setTitle(getString(R.string.row_pause))
+                pause.setSubtitle(null)
+                dot.isVisible = false
+                value.text = ""
+            }
         }
-        cardUnmuteDelay.setOnClickListener {
-            edit { unmuteDelayMs = nextInCycle(UNMUTE_DELAYS_MS, unmuteDelayMs) }
+        addRow(t, g, pause)
+    }
+
+    // ------------------------------------------------------------------ Audio
+
+    private fun buildAudio() {
+        val t = TAB_AUDIO
+        val g = group(t)
+        addRow(t, g, segmentedRow(
+            R.string.row_audio_action, null,
+            listOf(getString(R.string.audio_mute), getString(R.string.audio_reduce)),
+            get = { if (muteMode == MuteMode.REDUCE) 1 else 0 },
+            set = { muteMode = if (it == 1) MuteMode.REDUCE else MuteMode.MUTE },
+        ))
+
+        fixedVolumeNote = TextView(this).apply {
+            text = getString(R.string.audio_fixed_volume_note)
+            setTextColor(ContextCompat.getColor(context, R.color.status_amber))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            val dp = resources.displayMetrics.density
+            setPadding((16 * dp).toInt(), 0, (16 * dp).toInt(), (10 * dp).toInt())
+            isVisible = false
         }
-        cardScanSpeed.setOnClickListener {
-            edit { scanIntervalMs = nextInCycle(SCAN_INTERVALS_MS, scanIntervalMs) }
+        g.addView(fixedVolumeNote)
+
+        val reduceSteps = (VolumeMath.MAX_REDUCE_PERCENT - VolumeMath.MIN_REDUCE_PERCENT) / VolumeMath.REDUCE_PERCENT_STEP
+        rowReduce = sliderRow(
+            R.string.row_reduced_volume,
+            steps = reduceSteps,
+            getStep = { (reduceVolumePercent - VolumeMath.MIN_REDUCE_PERCENT) / VolumeMath.REDUCE_PERCENT_STEP },
+            setStep = { reduceVolumePercent = VolumeMath.MIN_REDUCE_PERCENT + it * VolumeMath.REDUCE_PERCENT_STEP },
+            label = { "${VolumeMath.MIN_REDUCE_PERCENT + it * VolumeMath.REDUCE_PERCENT_STEP}%" },
+            subtitle = {
+                val pct = VolumeMath.MIN_REDUCE_PERCENT + it * VolumeMath.REDUCE_PERCENT_STEP
+                if (pct == 0) getString(R.string.reduce_caption_zero) else getString(R.string.reduce_caption_fmt, pct)
+            },
+        )
+        addRow(t, g, rowReduce)
+
+        val delaySteps = ((UNMUTE_SLIDER_MAX_MS - UNMUTE_SLIDER_MIN_MS) / 1000L).toInt()
+        addRow(t, g, sliderRow(
+            R.string.row_unmute_delay,
+            steps = delaySteps,
+            getStep = {
+                val seconds = ((unmuteDelayMs + 500L) / 1000L).coerceIn(UNMUTE_SLIDER_MIN_MS / 1000L, UNMUTE_SLIDER_MAX_MS / 1000L)
+                (seconds - UNMUTE_SLIDER_MIN_MS / 1000L).toInt()
+            },
+            setStep = { unmuteDelayMs = UNMUTE_SLIDER_MIN_MS + it * 1000L },
+            label = { "${UNMUTE_SLIDER_MIN_MS / 1000L + it}s" },
+            subtitle = { getString(R.string.row_unmute_delay_sub) },
+        ))
+
+        val test = SettingRow(this)
+        test.setTitle(getString(R.string.row_test_mute))
+        test.setSubtitle(getString(R.string.row_test_mute_sub))
+        val testValue = valueText()
+        test.trailing.addView(testValue)
+        test.setOnClickListener {
+            when (AdMuteCoordinator.runTestMute(this)) {
+                TestMuteResult.STARTED -> Unit
+                TestMuteResult.BUSY -> toast(R.string.toast_test_busy)
+                TestMuteResult.UNCHANGED -> toast(R.string.toast_test_unchanged, Toast.LENGTH_LONG)
+            }
+            renderAll()
         }
-        cardStrictMatch.setOnClickListener {
-            edit { matchStandaloneAnywhere = !matchStandaloneAnywhere }
+        binders += {
+            testValue.text = getString(if (lastStatus.testingAudio) R.string.test_running else R.string.test_run)
+            testValue.setTextColor(color(if (lastStatus.testingAudio) R.color.zinc_50 else R.color.zinc_400))
         }
-        cardSensitivity.setOnClickListener {
-            edit { hitsToMute = if (hitsToMute >= Prefs.MAX_HITS_TO_MUTE) Prefs.MIN_HITS_TO_MUTE else hitsToMute + 1 }
+        addRow(t, g, test)
+    }
+
+    // ------------------------------------------------------------------ Apps & Rules
+
+    private fun buildAppsAndRules() {
+        val t = TAB_APPS
+        val g = group(t)
+        addRow(t, g, navRow(R.string.row_monitored_apps, null, onClick = {
+            MonitoredAppsDialog(this) { renderAll() }.show()
+        }) {
+            val excluded = userExcludedPackages.size
+            if (excluded == 0) getString(R.string.apps_all) else resources.getQuantityString(R.plurals.apps_excluded, excluded, excluded)
+        })
+
+        val scan = segmentedRow(
+            R.string.row_scan_region, null,
+            listOf(getString(R.string.scan_all_screen), getString(R.string.scan_custom_boxes)),
+            get = { if (scanMode.isCustom) 1 else 0 },
+            set = { i ->
+                scanMode = when {
+                    i == 1 -> ScanMode.CUSTOM_BOXES
+                    scanMode.isCustom -> ScanMode.ALL_SCREEN
+                    else -> scanMode
+                }
+            },
+            after = { i -> if (i == 1 && prefs().customBoxes.isEmpty()) toast(R.string.toast_custom_needs_boxes, Toast.LENGTH_LONG) },
+        )
+        binders += {
+            val p = prefs()
+            scan.setSubtitle(if (p.scanMode.isCustom && p.customBoxes.isEmpty()) getString(R.string.scan_custom_empty) else null)
         }
-        cardKeywords.setOnClickListener {
-            MuteWordsDialog(this@MainActivity) { renderAll() }.show()
+        addRow(t, g, scan)
+
+        addRow(t, g, navRow(R.string.row_custom_boxes, null, onClick = {
+            startActivity(Intent(this, CustomBoxActivity::class.java))
+        }) {
+            val n = customBoxes.size
+            if (n == 0) getString(R.string.value_none) else resources.getQuantityString(R.plurals.boxes_count, n, n)
+        })
+        addRow(t, g, navRow(R.string.row_mute_words, null, onClick = {
+            MuteWordsDialog(this) { renderAll() }.show()
+        }) {
+            val n = customKeywords.size
+            if (n == 0) getString(R.string.value_none) else resources.getQuantityString(R.plurals.words_count, n, n)
+        })
+        addRow(t, g, navRow(R.string.row_ignore_rules, null, onClick = {
+            NegativeRulesDialog(this) { renderAll() }.show()
+        }) {
+            val n = ignoreRules.size
+            if (n == 0) getString(R.string.value_none) else resources.getQuantityString(R.plurals.rules_count, n, n)
+        })
+        addRow(t, g, segmentedRow(
+            R.string.row_match_mode, null,
+            listOf(getString(R.string.match_smart), getString(R.string.match_any)),
+            get = { if (matchStandaloneAnywhere) 1 else 0 },
+            set = { matchStandaloneAnywhere = it == 1 },
+        ))
+        addRow(t, g, segmentedRow(
+            R.string.row_sensitivity, null,
+            (Prefs.MIN_HITS_TO_MUTE..Prefs.MAX_HITS_TO_MUTE).map { resources.getQuantityString(R.plurals.hits, it, it) },
+            get = { hitsToMute - Prefs.MIN_HITS_TO_MUTE },
+            set = { hitsToMute = Prefs.MIN_HITS_TO_MUTE + it },
+        ))
+    }
+
+    // ------------------------------------------------------------------ Activity & System
+
+    private fun buildActivityAndSystem() {
+        val t = TAB_SYSTEM
+        btnClearActivity = TextView(this, null, 0, R.style.Widget_AdMuteTV_ButtonZinc).apply {
+            id = View.generateViewId()
+            text = getString(R.string.btn_clear)
+            minHeight = dp(32)
+            minimumHeight = dp(32)
+            setPadding(dp(12), dp(2), dp(12), dp(2))
+            setOnClickListener {
+                AdMuteCoordinator.clearActivityLog(this@MainActivity)
+                renderAll()
+                focusables(TAB_SYSTEM).firstOrNull()?.requestFocus()
+            }
+            setOnKeyListener { _, keyCode, event ->
+                if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
+                when (keyCode) {
+                    KeyEvent.KEYCODE_DPAD_LEFT -> navItems[activeTab].requestFocus()
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> true
+                    else -> false
+                }
+            }
         }
-        cardNegative.setOnClickListener {
-            NegativeRulesDialog(this@MainActivity) { renderAll() }.show()
+        activityGroup = group(t, R.string.group_recent_activity, btnClearActivity)
+        activityEmpty = TextView(this).apply {
+            text = getString(R.string.activity_empty)
+            setTextColor(color(R.color.zinc_500))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            setPadding(dp(16), dp(14), dp(16), dp(14))
         }
-        cardSkipOverlay.setOnClickListener {
+        activityGroup.addView(activityEmpty)
+
+        val g = group(t, R.string.group_system)
+        val overlay = toggleRow(R.string.row_skip_overlay, null, { skipOverlayEnabled }) { skipOverlayEnabled = it }
+        overlay.setOnClickListener {
             val enable = !prefs().skipOverlayEnabled
             edit { skipOverlayEnabled = enable }
-            if (enable && !SkipMuteOverlay.canDraw(this@MainActivity)) requestOverlayPermission()
+            if (enable && !SkipMuteOverlay.canDraw(this)) requestOverlayPermission()
         }
-        cardOverlayCorner.setOnClickListener { edit { overlayPosition = overlayPosition.next() } }
-        cardStatusToasts.setOnClickListener { edit { showStatusToast = !showStatusToast } }
+        binders += {
+            val p = prefs()
+            overlay.setSubtitle(
+                getString(
+                    if (p.skipOverlayEnabled && !SkipMuteOverlay.canDraw(this)) R.string.row_skip_overlay_needs_permission
+                    else R.string.row_skip_overlay_sub
+                )
+            )
+        }
+        addRow(t, g, overlay)
+
+        rowOverlayCorner = segmentedRow(
+            R.string.row_overlay_corner, null,
+            CORNERS.map { getString(it.second) },
+            get = { CORNERS.indexOfFirst { c -> c.first == overlayPosition }.coerceAtLeast(0) },
+            set = { overlayPosition = CORNERS[it].first },
+        )
+        addRow(t, g, rowOverlayCorner)
+        addRow(t, g, toggleRow(R.string.row_status_toasts, R.string.row_status_toasts_sub, { showStatusToast }) { showStatusToast = it })
+
+        val version = SettingRow(this)
+        version.setTitle(getString(R.string.row_version))
+        version.trailing.addView(valueText().apply { text = getString(R.string.version_value_fmt, versionName()) })
+        addRow(t, g, version)
+    }
+
+    private fun renderActivity(entries: List<ActivityEntry>) {
+        if (entries == renderedActivity) return
+        renderedActivity = entries
+        val focused = activityRows.indexOfFirst { it.isFocused }
+
+        activityGroup.removeAllViews()
+        activityRows.clear()
+        if (entries.isEmpty()) activityGroup.addView(activityEmpty)
+        for (entry in entries) {
+            if (activityRows.isNotEmpty()) activityGroup.addView(divider())
+            val row = activityRow(entry)
+            activityGroup.addView(row)
+            activityRows += row
+        }
+        btnClearActivity.isVisible = entries.isNotEmpty()
+
+        if (focused >= 0) {
+            (activityRows.getOrNull(focused.coerceAtMost(activityRows.lastIndex)) ?: focusables(TAB_SYSTEM).firstOrNull())
+                ?.requestFocus()
+        }
+    }
+
+    private fun activityRow(e: ActivityEntry): SettingRow {
+        val row = SettingRow(this)
+        row.id = View.generateViewId()
+        row.exitLeft = { navItems[activeTab] }
+        val time = android.text.format.DateFormat.getTimeFormat(this).format(Date(e.startedAtMs))
+        val app = e.appLabel ?: e.packageName ?: getString(R.string.activity_unknown_app)
+        row.setTitle(getString(R.string.activity_title_fmt, time, app))
+        row.setSubtitle(e.reason)
+        row.trailing.addView(badge(getString(if (e.source == DetectionSource.MEDIA_SESSION) R.string.engine_media_session else R.string.engine_accessibility)))
+        if (e.autoSkipped) row.trailing.addView(badge(getString(R.string.badge_skipped)), marginStart(6))
+        val duration = when {
+            e.isOngoing -> getString(R.string.activity_now)
+            e.durationMs <= 0L -> "–"
+            else -> formatDuration(e.durationMs)
+        }
+        row.trailing.addView(valueText().apply {
+            text = duration
+            minWidth = dp(48)
+            gravity = Gravity.END
+        }, marginStart(12))
+        return row
+    }
+
+    // ------------------------------------------------------------------ rendering
+
+    private fun renderAll(status: AdMuteStatus = AdMuteCoordinator.status.value) {
+        lastStatus = status
+        val prefs = prefs()
+        accessibilityOn = AdAccessibilityService.isEnabledInSettings(this) || status.accessibilityActive
+        mediaEnabled = AdMediaSessionListener.isEnabledInSettings(this)
+
+        renderHeader(status, prefs)
+        binders.forEach { it() }
+
+        rowReduce.isVisible = prefs.muteMode == MuteMode.REDUCE
+        fixedVolumeNote.isVisible = AdMuteCoordinator.isVolumeFixed(this)
+        rowOverlayCorner.isVisible = prefs.skipOverlayEnabled
+        renderActivity(status.recentActivity)
+
+        updateDividers()
+        linkFocus()
+    }
+
+    private fun renderHeader(status: AdMuteStatus, prefs: Prefs) {
+        val anyEngine = accessibilityOn || status.mediaSessionActive
+        val pausedLeft = snoozeRemainingMs()
+        val (dot, label) = when {
+            !anyEngine -> R.color.status_amber to getString(R.string.status_setup)
+            pausedLeft > 0L -> R.color.status_amber to
+                getString(R.string.status_paused_fmt, SnoozeController.remainingMinutes(pausedLeft))
+            !prefs.masterEnabled -> R.color.zinc_500 to getString(R.string.status_off)
+            status.testingAudio -> R.color.status_green to getString(R.string.status_testing)
+            status.currentlyMuted -> R.color.status_green to withCounts(getString(R.string.status_muted), status)
+            status.skipActive -> R.color.zinc_500 to withCounts(getString(R.string.status_sound_kept), status)
+            else -> R.color.status_green to withCounts(getString(R.string.status_listening), status)
+        }
+        binding.statusDot.background.mutate().setTint(color(dot))
+        binding.tvStatus.text = label
+        binding.btnSkipMute.isVisible = status.currentlyMuted
+    }
+
+    private fun withCounts(base: String, s: AdMuteStatus): String {
+        if (s.adsMutedCount == 0 && s.adsSkippedCount == 0) return base
+        return getString(R.string.status_counts_fmt, base, s.adsMutedCount, s.adsSkippedCount)
+    }
+
+    /** Hides dividers next to hidden rows (and before the first visible row of each group). */
+    private fun updateDividers() {
+        for (g in groups) {
+            var seenVisible = false
+            for (i in 0 until g.childCount) {
+                val child = g.getChildAt(i)
+                if (child.tag == DIVIDER_TAG) {
+                    val next = (i + 1 until g.childCount).map { g.getChildAt(it) }.firstOrNull { it.tag != DIVIDER_TAG }
+                    child.isVisible = seenVisible && next != null && next.isVisible
+                } else if (child.isVisible) {
+                    seenVisible = true
+                }
+            }
+        }
+    }
+
+    /** Visible, focusable rows of [tab] in D-pad order. */
+    private fun focusables(tab: Int): List<View> {
+        val base: List<View> = if (tab == TAB_SYSTEM) {
+            listOf<View>(btnClearActivity) + activityRows + focusOrder[tab]
+        } else {
+            focusOrder[tab]
+        }
+        return base.filter { it.isVisible && it.isFocusable }
+    }
+
+    /**
+     * Explicit Up / Down chains so focus never leaks sideways into the rail: the first row's Up
+     * goes to the header's Skip Mute (when shown), the last row's Down stays put.
+     */
+    private fun linkFocus() {
+        if (!::btnClearActivity.isInitialized) return
+        val skip = binding.btnSkipMute
+        val skipShown = skip.isVisible
+        for (tab in 0 until TAB_COUNT) {
+            val views = focusables(tab)
+            views.forEachIndexed { i, v ->
+                v.nextFocusUpId = if (i == 0) (if (skipShown) skip.id else v.id) else views[i - 1].id
+                v.nextFocusDownId = if (i == views.lastIndex) v.id else views[i + 1].id
+            }
+        }
+        navItems.forEachIndexed { i, nav ->
+            nav.nextFocusUpId = if (i == 0) (if (skipShown) skip.id else nav.id) else navItems[i - 1].id
+            nav.nextFocusDownId = if (i == navItems.lastIndex) nav.id else navItems[i + 1].id
+            nav.nextFocusLeftId = nav.id
+        }
+        skip.nextFocusDownId = navItems[activeTab].id
+        skip.nextFocusLeftId = skip.id
+        skip.nextFocusRightId = skip.id
+    }
+
+    // ------------------------------------------------------------------ row factories
+
+    private enum class Status { ACTIVE, STARTING, OFF }
+
+    private fun group(tab: Int, @StringRes label: Int? = null, action: View? = null): LinearLayout {
+        val parent = sections[tab]
+        val first = parent.childCount == 0
+        if (label != null) {
+            val header = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                minimumHeight = dp(36)
+            }
+            header.addView(TextView(this, null, 0, R.style.Text_AdMuteTV_SectionLabel).apply {
+                text = getString(label).uppercase()
+                setPadding(dp(4), 0, 0, 0)
+            })
+            header.addView(Space(this), LinearLayout.LayoutParams(0, 1, 1f))
+            if (action != null) header.addView(action)
+            parent.addView(header, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = if (first) 0 else dp(20)
+                bottomMargin = dp(6)
+            })
+        }
+        val g = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = ContextCompat.getDrawable(context, R.drawable.bg_group)
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+        }
+        parent.addView(g, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            if (label == null && !first) topMargin = dp(16)
+        })
+        groups += g
+        return g
+    }
+
+    private fun addRow(tab: Int, group: LinearLayout, row: SettingRow) {
+        if (group.childCount > 0) group.addView(divider())
+        if (row.id == View.NO_ID) row.id = View.generateViewId()
+        row.exitLeft = { navItems[activeTab] }
+        group.addView(row)
+        focusOrder[tab] += row
+    }
+
+    private fun divider(): View = View(this).apply {
+        tag = DIVIDER_TAG
+        setBackgroundColor(color(R.color.zinc_800))
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply {
+            marginStart = dp(12)
+            marginEnd = dp(12)
+        }
+    }
+
+    private fun baseRow(@StringRes title: Int, @StringRes subtitle: Int?): SettingRow = SettingRow(this).apply {
+        setTitle(getString(title))
+        setSubtitle(subtitle?.let { getString(it) })
+    }
+
+    /** Title + pill switch; OK flips it. */
+    private fun toggleRow(
+        @StringRes title: Int,
+        @StringRes subtitle: Int?,
+        get: Prefs.() -> Boolean,
+        set: Prefs.(Boolean) -> Unit,
+    ): SettingRow {
+        val row = baseRow(title, subtitle)
+        val sw = PillSwitch(this)
+        row.trailing.addView(sw)
+        row.setOnClickListener {
+            val next = !prefs().get()
+            edit { set(next) }
+        }
+        binders += { sw.setOn(prefs().get()) }
+        return row
+    }
+
+    /** Detector setup row: status dot + Active / Off + chevron; OK opens the system screen. */
+    private fun statusRow(
+        @StringRes title: Int,
+        @StringRes subtitle: Int,
+        onClick: () -> Unit,
+        state: () -> Status,
+    ): SettingRow {
+        val row = baseRow(title, subtitle)
+        val dot = StatusDot(this)
+        val value = valueText()
+        row.trailing.addView(dot)
+        row.trailing.addView(value, marginStart(8))
+        row.trailing.addView(chevron(), marginStart(10))
+        row.setOnClickListener { onClick() }
+        binders += {
+            when (state()) {
+                Status.ACTIVE -> {
+                    dot.setColorRes(R.color.status_green)
+                    value.setText(R.string.state_active)
+                }
+                Status.STARTING -> {
+                    dot.setColorRes(R.color.status_amber)
+                    value.setText(R.string.state_starting)
+                }
+                Status.OFF -> {
+                    dot.setColorRes(R.color.zinc_500)
+                    value.setText(R.string.state_off)
+                }
+            }
+        }
+        return row
+    }
+
+    /** Title + summary value + chevron; OK opens a screen or dialog. */
+    private fun navRow(
+        @StringRes title: Int,
+        @StringRes subtitle: Int?,
+        onClick: () -> Unit,
+        value: Prefs.() -> String,
+    ): SettingRow {
+        val row = baseRow(title, subtitle)
+        val tv = valueText()
+        row.trailing.addView(tv)
+        row.trailing.addView(chevron(), marginStart(10))
+        row.setOnClickListener { onClick() }
+        binders += { tv.text = prefs().value() }
+        return row
+    }
+
+    /** Inline segmented control: Left / Right pick a segment, OK cycles. */
+    private fun segmentedRow(
+        @StringRes title: Int,
+        @StringRes subtitle: Int?,
+        labels: List<String>,
+        get: Prefs.() -> Int,
+        set: Prefs.(Int) -> Unit,
+        after: ((Int) -> Unit)? = null,
+    ): SettingRow {
+        val row = baseRow(title, subtitle)
+        val seg = SegmentedControl(this)
+        seg.setOptions(labels)
+        row.trailing.addView(seg)
+        fun choose(i: Int) {
+            edit { set(i) }
+            after?.invoke(i)
+        }
+        row.onDpadLeft = {
+            val i = prefs().get()
+            if (i > 0) {
+                choose(i - 1)
+                true
+            } else {
+                false
+            }
+        }
+        row.onDpadRight = {
+            val i = prefs().get()
+            if (i < labels.lastIndex) {
+                choose(i + 1)
+                true
+            } else {
+                false
+            }
+        }
+        row.setOnClickListener { choose((prefs().get() + 1) % labels.size) }
+        binders += { seg.select(prefs().get()) }
+        return row
+    }
+
+    /** Stepped slider: Left / Right step (Left at the minimum returns to the rail), OK steps up and wraps. */
+    private fun sliderRow(
+        @StringRes title: Int,
+        steps: Int,
+        getStep: Prefs.() -> Int,
+        setStep: Prefs.(Int) -> Unit,
+        label: (Int) -> String,
+        subtitle: (Int) -> String?,
+    ): SettingRow {
+        val row = SettingRow(this)
+        row.setTitle(getString(title))
+        val slider = StepSliderView(this)
+        row.trailing.addView(slider)
+        fun current() = prefs().getStep().coerceIn(0, steps)
+        row.onDpadLeft = {
+            val s = current()
+            if (s > 0) {
+                edit { setStep(s - 1) }
+                true
+            } else {
+                false
+            }
+        }
+        row.onDpadRight = {
+            val s = current()
+            if (s < steps) {
+                edit { setStep(s + 1) }
+                true
+            } else {
+                false
+            }
+        }
+        row.setOnClickListener {
+            val s = current()
+            edit { setStep(if (s >= steps) 0 else s + 1) }
+        }
+        binders += {
+            val s = current()
+            slider.setStep(s, steps, label(s))
+            row.setSubtitle(subtitle(s))
+        }
+        return row
+    }
+
+    private fun valueText(): TextView = TextView(this).apply {
+        setTextColor(color(R.color.zinc_400))
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+        maxLines = 1
+    }
+
+    private fun chevron(): TextView = TextView(this).apply {
+        text = "›"
+        setTextColor(color(R.color.zinc_500))
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+        includeFontPadding = false
+    }
+
+    private fun badge(text: String): TextView = TextView(this).apply {
+        this.text = text
+        setTextColor(color(R.color.zinc_400))
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+        background = ContextCompat.getDrawable(context, R.drawable.bg_badge)
+        setPadding(dp(8), dp(2), dp(8), dp(2))
+        maxLines = 1
+    }
+
+    private fun marginStart(dpValue: Int) = LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+    ).apply { marginStart = dp(dpValue) }
+
+    // ------------------------------------------------------------------ actions
+
+    /** Applies [change] to the prefs, tells the coordinator to reload, and re-renders. */
+    private inline fun edit(change: Prefs.() -> Unit) {
+        prefs().change()
+        AdMuteCoordinator.reloadConfig(this)
+        renderAll()
+    }
+
+    private fun prefs(): Prefs = AdMuteCoordinator.getPrefs(this)
+
+    private fun snoozeRemainingMs(): Long {
+        val until = lastStatus.snoozedUntilEpochMs
+        return if (until <= 0L) 0L else (until - System.currentTimeMillis()).coerceAtLeast(0L)
     }
 
     /**
@@ -163,19 +835,11 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** Applies [change] to the prefs, tells the coordinator to reload, and re-renders. */
-    private inline fun edit(change: Prefs.() -> Unit) {
-        prefs().change()
-        AdMuteCoordinator.reloadConfig(this)
-        renderAll()
-    }
-
-    private fun prefs(): Prefs = AdMuteCoordinator.getPrefs(this)
-
     /**
      * Opens Accessibility settings. On Android TV 11+ the standard action can resolve to Google's
-     * `frameworkpackagestubs` placeholder, which flashes and closes, so stubs are skipped and the
-     * TV-specific OEM link or the Settings home (with navigation guidance) are tried next.
+     * `frameworkpackagestubs` placeholder, which flashes and closes, and the TV-specific OEM link
+     * can be a `.oemlink.` trampoline that closes itself too, so both are skipped and the Settings
+     * home (with navigation guidance) is opened instead.
      */
     private fun openAccessibilitySettings() {
         when (val result = launchSettings(SettingsIntentResolver.accessibilityCandidates())) {
@@ -183,6 +847,16 @@ class MainActivity : AppCompatActivity() {
                 if (result.fallbackGuidance) toast(R.string.toast_a11y_settings_guidance, Toast.LENGTH_LONG)
             SettingsIntentResolver.Result.Unavailable ->
                 toast(R.string.toast_a11y_unavailable, Toast.LENGTH_LONG)
+        }
+    }
+
+    /** Opens Notification access (needed by the MediaSession detector), or explains how to grant it. */
+    private fun openNotificationAccessSettings() {
+        when (val result = launchSettings(SettingsIntentResolver.notificationListenerCandidates())) {
+            is SettingsIntentResolver.Result.Open ->
+                if (result.fallbackGuidance) toast(R.string.toast_media_settings_guidance, Toast.LENGTH_LONG)
+            SettingsIntentResolver.Result.Unavailable ->
+                toast(R.string.toast_media_unavailable, Toast.LENGTH_LONG)
         }
     }
 
@@ -226,265 +900,53 @@ class MainActivity : AppCompatActivity() {
     private fun SettingsIntentResolver.IntentSpec.toIntent(): Intent =
         if (dataUri != null) Intent(action, Uri.parse(dataUri)) else Intent(action)
 
-    private fun onOcrCardClicked() {
-        if (AdMuteCoordinator.status.value.ocrActive) {
-            ScreenOcrService.stop(this)
-            return
-        }
-        val needsNotificationPermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
-            PackageManager.PERMISSION_GRANTED
-        if (needsNotificationPermission) {
-            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    // ------------------------------------------------------------------ helpers
+
+    private fun versionName(): String = try {
+        val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            packageManager.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0L))
         } else {
-            launchScreenCapturePrompt()
+            @Suppress("DEPRECATION")
+            packageManager.getPackageInfo(packageName, 0)
         }
+        info.versionName ?: "?"
+    } catch (_: PackageManager.NameNotFoundException) {
+        "?"
     }
-
-    private fun launchScreenCapturePrompt() {
-        val manager = getSystemService(MediaProjectionManager::class.java)
-        if (manager == null) {
-            toast(R.string.toast_capture_unavailable, Toast.LENGTH_LONG)
-            return
-        }
-        try {
-            screenCaptureLauncher.launch(manager.createScreenCaptureIntent())
-        } catch (_: ActivityNotFoundException) {
-            toast(R.string.toast_capture_unavailable, Toast.LENGTH_LONG)
-        } catch (_: SecurityException) {
-            toast(R.string.toast_capture_unavailable, Toast.LENGTH_LONG)
-        }
-    }
-
-    // -------------------------------------------------------------- rendering
-
-    private fun renderAll(status: AdMuteStatus = AdMuteCoordinator.status.value) {
-        val prefs = prefs()
-        val accessibilityOn =
-            AdAccessibilityService.isEnabledInSettings(this) || status.accessibilityActive
-        val ocrOn = status.ocrActive
-
-        renderBadge(prefs.masterEnabled, accessibilityOn || ocrOn, status.currentlyMuted, status.skipActive)
-        renderLastMatch(status)
-
-        with(binding) {
-            btnUnmute.isVisible = status.currentlyMuted
-
-            setState(valueMaster, getString(if (prefs.masterEnabled) R.string.state_on else R.string.state_off), prefs.masterEnabled)
-            setState(valueAccessibility, getString(if (accessibilityOn) R.string.a11y_active else R.string.a11y_not_enabled), accessibilityOn)
-            setState(valueOcr, getString(if (ocrOn) R.string.ocr_running else R.string.ocr_stopped), ocrOn)
-
-            renderScanArea(prefs)
-            renderAudio(prefs)
-            valueUnmuteDelay.text = formatSeconds(prefs.unmuteDelayMs)
-            valueScanSpeed.text = when (prefs.scanIntervalMs) {
-                SCAN_INTERVALS_MS[0] -> getString(R.string.speed_fast)
-                SCAN_INTERVALS_MS[1] -> getString(R.string.speed_balanced)
-                SCAN_INTERVALS_MS[2] -> getString(R.string.speed_saver)
-                else -> getString(R.string.speed_custom_fmt, prefs.scanIntervalMs / 1000.0)
-            }
-            valueStrictMatch.text = getString(if (prefs.matchStandaloneAnywhere) R.string.strict_any else R.string.strict_smart)
-            valueSensitivity.text = getString(
-                when (prefs.hitsToMute) {
-                    1 -> R.string.sensitivity_instant
-                    2 -> R.string.sensitivity_balanced
-                    else -> R.string.sensitivity_strict
-                }
-            )
-            renderNegative(prefs)
-            renderOverlay(prefs)
-            setState(valueStatusToasts, getString(if (prefs.showStatusToast) R.string.state_on else R.string.state_off), prefs.showStatusToast)
-            val words = MuteWords.sorted(prefs.customKeywords)
-            valueKeywords.text = if (words.isEmpty()) {
-                getString(R.string.keywords_none)
-            } else {
-                resources.getQuantityString(R.plurals.keywords_count_fmt, words.size, words.size, words.joinToString(", "))
-            }
-        }
-        linkFocusGrid()
-    }
-
-    private fun renderAudio(prefs: Prefs) = with(binding) {
-        val mode = prefs.muteMode
-        valueAudioAction.text = getString(
-            when (mode) {
-                MuteMode.MUTE -> R.string.audio_mute
-                MuteMode.DUCK -> R.string.audio_duck
-                MuteMode.REDUCE -> R.string.audio_reduce
-            }
-        )
-        val desc = getString(
-            when (mode) {
-                MuteMode.MUTE -> R.string.audio_mute_desc
-                MuteMode.DUCK -> R.string.audio_duck_desc
-                MuteMode.REDUCE -> R.string.audio_reduce_desc
-            }
-        )
-        // e.g. HDMI-CEC passthrough: Android ignores app volume changes, so say so honestly.
-        descAudioAction.text = if (AdMuteCoordinator.isVolumeFixed(this@MainActivity)) {
-            desc + "\n" + getString(R.string.audio_fixed_volume_note)
-        } else {
-            desc
-        }
-        cardReduceLevel.isVisible = mode == MuteMode.REDUCE
-        valueReduceLevel.text = getString(R.string.reduce_level_fmt, prefs.reduceVolumePercent)
-    }
-
-    private fun renderNegative(prefs: Prefs) = with(binding) {
-        val rules: IgnoreRules.Rules = prefs.ignoreRules
-        valueNegative.text = if (rules.isEmpty()) {
-            getString(R.string.negative_none)
-        } else {
-            getString(
-                R.string.negative_summary_fmt,
-                resources.getQuantityString(R.plurals.negative_words_count, rules.words.size, rules.words.size),
-                resources.getQuantityString(R.plurals.negative_phrases_count, rules.phrases.size, rules.phrases.size),
-            )
-        }
-    }
-
-    private fun renderOverlay(prefs: Prefs) = with(binding) {
-        val enabled = prefs.skipOverlayEnabled
-        val label = when {
-            !enabled -> getString(R.string.state_off)
-            SkipMuteOverlay.canDraw(this@MainActivity) -> getString(R.string.state_on)
-            else -> getString(R.string.skip_overlay_needs_permission)
-        }
-        setState(valueSkipOverlay, label, enabled)
-        cardOverlayCorner.isVisible = enabled
-        valueOverlayCorner.text = getString(
-            when (prefs.overlayPosition) {
-                OverlayPosition.BOTTOM_RIGHT -> R.string.corner_bottom_right
-                OverlayPosition.TOP_RIGHT -> R.string.corner_top_right
-                OverlayPosition.BOTTOM_LEFT -> R.string.corner_bottom_left
-                OverlayPosition.TOP_LEFT -> R.string.corner_top_left
-            }
-        )
-    }
-
-    /**
-     * Re-links D-pad focus across the card grid after conditional cards appear or hide: edges pin
-     * Left/Right to themselves, and Up/Down go to the card at the same relative position in the
-     * neighbouring row, so uneven rows (3 over 2, 2 over 3) never strand or skip focus.
-     */
-    private fun linkFocusGrid() = with(binding) {
-        val rows: List<List<View>> = listOf(
-            listOf(cardMaster, cardAccessibility, cardOcr),
-            listOf(cardScanMode, cardCustomBoxes),
-            listOf(cardKeywords, cardNegative),
-            listOf(cardAudioAction, cardReduceLevel, cardUnmuteDelay),
-            listOf(cardSensitivity, cardScanSpeed, cardStrictMatch),
-            listOf(cardSkipOverlay, cardOverlayCorner, cardStatusToasts),
-        ).map { row -> row.filter { it.visibility == View.VISIBLE } }.filter { it.isNotEmpty() }
-
-        rows.forEachIndexed { r, row ->
-            row.forEachIndexed { i, card ->
-                card.nextFocusLeftId = (if (i == 0) card else row[i - 1]).id
-                card.nextFocusRightId = (if (i == row.lastIndex) card else row[i + 1]).id
-                // Top row: no explicit Up, so the remote can still reach Skip Mute above it.
-                card.nextFocusUpId = if (r == 0) View.NO_ID else columnMatch(row, i, rows[r - 1]).id
-                card.nextFocusDownId = (if (r == rows.lastIndex) card else columnMatch(row, i, rows[r + 1])).id
-            }
-        }
-    }
-
-    /** Card in [target] under the centre of card [index] of [row]. */
-    private fun columnMatch(row: List<View>, index: Int, target: List<View>): View {
-        val t = ((index + 0.5) * target.size / row.size).toInt().coerceIn(0, target.lastIndex)
-        return target[t]
-    }
-
-    private fun renderScanArea(prefs: Prefs) = with(binding) {
-        val mode = prefs.scanMode
-        val boxes = prefs.customBoxes
-        valueScanMode.text = getString(
-            when (mode) {
-                ScanMode.CORNERS_ONLY -> R.string.scan_mode_corners
-                ScanMode.FULL_SCREEN -> R.string.scan_mode_full
-                ScanMode.CUSTOM_BOXES -> R.string.scan_mode_custom
-            }
-        )
-        descScanMode.text = getString(
-            when {
-                mode == ScanMode.CORNERS_ONLY -> R.string.scan_mode_corners_desc
-                mode == ScanMode.FULL_SCREEN -> R.string.scan_mode_full_desc
-                boxes.isEmpty() -> R.string.scan_mode_custom_empty_desc
-                else -> R.string.scan_mode_custom_desc
-            }
-        )
-
-        if (boxes.isEmpty()) {
-            setState(valueCustomBoxes, getString(R.string.boxes_none), false)
-        } else {
-            val count = resources.getQuantityString(R.plurals.boxes_count, boxes.size, boxes.size)
-            val inUse = mode == ScanMode.CUSTOM_BOXES
-            val state = getString(if (inUse) R.string.boxes_in_use else R.string.boxes_not_in_use)
-            setState(valueCustomBoxes, getString(R.string.boxes_value_fmt, count, state), inUse)
-        }
-    }
-
-    private fun renderBadge(masterEnabled: Boolean, anyEngineOn: Boolean, muted: Boolean, skipped: Boolean) {
-        val (labelRes, fill, textColor) = when {
-            !anyEngineOn -> Triple(R.string.status_setup, R.color.red, R.color.white)
-            !masterEnabled -> Triple(R.string.status_paused, R.color.slate, R.color.white)
-            muted -> Triple(R.string.status_muted, R.color.amber, R.color.bg)
-            skipped -> Triple(R.string.status_skipped, R.color.slate, R.color.white)
-            else -> Triple(R.string.status_listening, R.color.emerald, R.color.bg)
-        }
-        binding.tvStatusBadge.apply {
-            setText(labelRes)
-            setTextColor(ContextCompat.getColor(context, textColor))
-            backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(context, fill))
-        }
-    }
-
-    private fun renderLastMatch(status: AdMuteStatus) {
-        val text: String? = status.lastMatchedText
-        val source: DetectionSource? = status.lastMatchSource
-        val reason: String? = status.lastMatchReason
-
-        binding.tvLastMatch.text = if (text.isNullOrBlank()) {
-            getString(R.string.last_match_none)
-        } else {
-            val sourceLabel = when (source) {
-                DetectionSource.OCR -> getString(R.string.source_ocr)
-                DetectionSource.ACCESSIBILITY -> getString(R.string.source_accessibility)
-                else -> getString(R.string.source_unknown)
-            }
-            getString(R.string.last_match_fmt, text, sourceLabel)
-        }
-        val ignored = status.lastIgnoredRule
-        binding.tvLastReason.apply {
-            val parts = ArrayList<String>(2)
-            if (!text.isNullOrBlank() && !reason.isNullOrBlank()) parts += getString(R.string.last_match_reason_fmt, reason)
-            if (!ignored.isNullOrBlank()) parts += getString(R.string.last_ignored_fmt, ignored)
-            isVisible = parts.isNotEmpty()
-            this.text = parts.joinToString(" · ")
-        }
-        binding.tvAdsMuted.text = getString(R.string.ads_muted_fmt, status.adsMutedCount)
-    }
-
-    private fun setState(view: TextView, label: String, on: Boolean) {
-        view.text = label
-        view.setTextColor(ContextCompat.getColor(this, if (on) R.color.emerald else R.color.text_secondary))
-    }
-
-    // ---------------------------------------------------------------- helpers
 
     private fun toast(resId: Int, length: Int = Toast.LENGTH_SHORT) =
         Toast.makeText(this, resId, length).show()
 
-    private fun formatSeconds(ms: Long): String =
-        if (ms % 1000L == 0L) "${ms / 1000L}s" else String.format(Locale.US, "%.1fs", ms / 1000.0)
+    private fun color(@ColorRes res: Int): Int = ContextCompat.getColor(this, res)
 
-    /** Next value in [options] after [current]; starts at the first option if [current] isn't listed. */
-    private fun nextInCycle(options: LongArray, current: Long): Long {
-        val index = options.indexOf(current)
-        return options[(index + 1) % options.size]
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun formatDuration(ms: Long): String {
+        val total = (ms + 500L) / 1000L
+        return if (total < 60L) "${total.coerceAtLeast(1L)}s" else "${total / 60L}m ${(total % 60L).toString().padStart(2, '0')}s"
     }
 
     private companion object {
-        val UNMUTE_DELAYS_MS = longArrayOf(2_000L, 3_000L, 5_000L, 8_000L)
-        val SCAN_INTERVALS_MS = longArrayOf(800L, 1_200L, 2_000L)
+        const val TAB_PROTECTION = 0
+        const val TAB_AUDIO = 1
+        const val TAB_APPS = 2
+        const val TAB_SYSTEM = 3
+        const val TAB_COUNT = 4
+        val TAB_TITLES = intArrayOf(R.string.nav_protection, R.string.nav_audio, R.string.nav_apps, R.string.nav_system)
+
+        const val STATE_TAB = "active_tab"
+        const val TICK_MS = 15_000L
+        const val DIVIDER_TAG = "divider"
+
+        const val UNMUTE_SLIDER_MIN_MS = Prefs.MIN_UNMUTE_DELAY_MS
+        const val UNMUTE_SLIDER_MAX_MS = Prefs.MAX_UNMUTE_DELAY_MS
+
+        /** Overlay Corner segments, left to right. */
+        val CORNERS: List<Pair<OverlayPosition, Int>> = listOf(
+            OverlayPosition.TOP_LEFT to R.string.corner_tl,
+            OverlayPosition.TOP_RIGHT to R.string.corner_tr,
+            OverlayPosition.BOTTOM_LEFT to R.string.corner_bl,
+            OverlayPosition.BOTTOM_RIGHT to R.string.corner_br,
+        )
     }
 }

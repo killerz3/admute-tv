@@ -18,7 +18,7 @@ data class MatchResult(
 }
 
 /**
- * Decides whether a piece of on-screen text (accessibility node text or an OCR block) looks like
+ * Decides whether a piece of on-screen text (accessibility node text, or MediaSession title / subtitle) looks like
  * an ad indicator.
  *
  * Matching is deliberately conservative: the bare word "ad" is only accepted when it makes up an
@@ -215,7 +215,7 @@ class AdMatcher(
 }
 
 /**
- * Collects the texts of one scan pass (accessibility nodes or OCR text blocks) and decides the
+ * Collects the texts of one scan pass (accessibility nodes) and decides the
  * pass's single [MatchResult], honouring the "Never Mute" [scope]:
  *
  * - [IgnoreRules.Scope.SAME_TEXT]: a rule only blocks the text it appears in; the first other text

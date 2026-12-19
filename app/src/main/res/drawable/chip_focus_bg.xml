@@ -1,31 +1,31 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Suggestion chip. activated = word is in the list (emerald); focused adds the sky-blue ring. -->
+<!-- Suggestion chip. activated = in the list (zinc-700 fill); focus adds the 1.5dp zinc-50 border. -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:state_activated="true" android:state_focused="true">
         <shape android:shape="rectangle">
-            <solid android:color="#2A22C55E" />
-            <stroke android:width="3dp" android:color="@color/focus_blue" />
+            <solid android:color="@color/zinc_700" />
+            <stroke android:width="1.5dp" android:color="@color/zinc_50" />
             <corners android:radius="999dp" />
         </shape>
     </item>
     <item android:state_activated="true">
         <shape android:shape="rectangle">
-            <solid android:color="#2A22C55E" />
-            <stroke android:width="2dp" android:color="@color/emerald" />
+            <solid android:color="@color/zinc_800" />
+            <stroke android:width="1dp" android:color="@color/zinc_600" />
             <corners android:radius="999dp" />
         </shape>
     </item>
     <item android:state_focused="true">
         <shape android:shape="rectangle">
-            <solid android:color="@color/card_focused" />
-            <stroke android:width="3dp" android:color="@color/focus_blue" />
+            <solid android:color="@color/zinc_800" />
+            <stroke android:width="1.5dp" android:color="@color/zinc_50" />
             <corners android:radius="999dp" />
         </shape>
     </item>
     <item>
         <shape android:shape="rectangle">
-            <solid android:color="@color/card" />
-            <stroke android:width="1dp" android:color="@color/card_border" />
+            <solid android:color="@color/zinc_950" />
+            <stroke android:width="1dp" android:color="@color/zinc_800" />
             <corners android:radius="999dp" />
         </shape>
     </item>

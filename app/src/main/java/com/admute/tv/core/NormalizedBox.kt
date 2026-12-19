@@ -5,7 +5,7 @@ import kotlin.math.round
 
 /**
  * A user-defined scan box in screen percentages (`0f..100f` on both axes), so the same box works
- * on 720p, 1080p and 4K screens and on downscaled OCR frames.
+ * on 720p, 1080p and 4K screens.
  *
  * Instances built through [of] / [normalized] are always valid: left < right, top < bottom, inside
  * the screen, at least [MIN_SIZE] wide and tall, and rounded to 0.01 % so repeated D-pad steps do

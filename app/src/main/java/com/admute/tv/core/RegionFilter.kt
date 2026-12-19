@@ -25,7 +25,7 @@ object RegionFilter {
      * @param box bounds of the text in frame pixels; `null` when unknown.
      * @param mode which zone to accept.
      * @param customBoxes the user's boxes, used only in [ScanMode.CUSTOM_BOXES]. When that list is
-     *   empty the corner rule is used instead, so OCR keeps working with the safe default.
+     *   empty the corner rule is used instead.
      *
      * [ScanMode.FULL_SCREEN] accepts everything, including unknown bounds. The other modes reject
      * unknown bounds and unusable frame sizes, since we cannot prove where the text is.
