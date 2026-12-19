@@ -110,7 +110,7 @@ While adjusting: **Arrows** move (sky blue) or resize (amber) in 2% steps (5% wh
 
 ### Option A: Download prebuilt APK from GitHub Releases (easiest)
 
-Open [**Releases**](https://github.com/killerz3/admute-tv/releases/latest) and download **`admute-tv-<version>.apk`** (no GitHub login or local SDK required). Since v1.2.0 there is **one small universal APK** (about 2 MB, no native code) that runs on every Android TV: ARM32 (Chromecast with Google TV, Fire TV Stick, Mi Box, most TVs), ARM64 (Nvidia Shield, Google TV Streamer) and x86_64 (emulators).
+Open [**Releases**](https://github.com/killerz3/admute-tv/releases/latest) and download **`admute-tv-<version>.apk`** (no GitHub login or local SDK required). Since v1.2.0 there is **one small universal APK** (~1.6 MB, no native code) that runs on every Android TV: ARM32 (Chromecast with Google TV, Fire TV Stick, Mi Box, most TVs), ARM64 (Nvidia Shield, Google TV Streamer) and x86_64 (emulators).
 
 Every release APK is built by GitHub Actions with all unit tests passing, shrunk with R8, signature-verified, and verified to contain **zero network permissions**; the release notes list its size and SHA-256.
 
