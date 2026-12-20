@@ -76,6 +76,24 @@ class SettingRow(context: Context) : LinearLayout(context) {
 
     fun setTitle(text: CharSequence) {
         titleView.text = text
+        updateContentDescription()
+    }
+
+    /** Live value of the row's control ("3s", "20%"), announced with the title: "Unmute Delay, 3s". */
+    private var valueDescription: CharSequence? = null
+
+    /**
+     * Sets the value read by TalkBack and UI-tree inspection as "<title>, <value>". Null or blank
+     * clears it (the row then falls back to its children's text).
+     */
+    fun setValueDescription(value: CharSequence?) {
+        valueDescription = value?.takeIf { it.isNotBlank() }
+        updateContentDescription()
+    }
+
+    private fun updateContentDescription() {
+        val value = valueDescription
+        contentDescription = if (value == null) null else "${titleView.text}, $value"
     }
 
     /** Null or blank hides the subtitle line. */

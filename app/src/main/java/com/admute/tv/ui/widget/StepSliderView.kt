@@ -14,6 +14,10 @@ import com.admute.tv.R
 /**
  * Stepped slider drawn as `◀ [█████●──────] 3s ▶`. Purely visual: the [SettingRow] that hosts it
  * handles D-pad Left / Right / OK and calls [setStep]. Arrows dim at the ends of the range.
+ *
+ * The current value label ("3s", "20%") is mirrored into [getContentDescription] for UI-tree
+ * inspection; the focusable host row announces it to TalkBack (see [SettingRow.setValueDescription]),
+ * so the slider itself stays out of the accessibility focus order.
  */
 class StepSliderView(context: Context) : View(context) {
 
@@ -54,6 +58,7 @@ class StepSliderView(context: Context) : View(context) {
         this.steps = steps.coerceAtLeast(1)
         this.step = step.coerceIn(0, this.steps)
         this.label = label
+        contentDescription = label
         invalidate()
     }
 

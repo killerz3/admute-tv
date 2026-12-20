@@ -97,6 +97,10 @@ jobs:
           path: app/build/outputs/mapping/release/mapping.txt
           if-no-files-found: warn
 
+      # The checksum in the release notes is always computed from the exact file uploaded by this
+      # job. A release that already exists (re-run, or created by hand first) gets BOTH its asset
+      # replaced (--clobber) and its notes rewritten, then the published asset is downloaded again
+      # and must hash to the same SHA-256.
       - name: Publish GitHub Release on version tag
         if: startsWith(github.ref, 'refs/tags/v')
         env:
@@ -106,10 +110,13 @@ jobs:
           TAG="${GITHUB_REF_NAME}"
           OUT=release-assets
           NAME="admute-tv-${TAG}.apk"
+          APK_PATH="$OUT/$NAME"
+          rm -rf "$OUT"
           mkdir -p "$OUT"
-          cp app/build/outputs/apk/release/app-release.apk "$OUT/$NAME"
-          SIZE="$(ls -lh "$OUT/$NAME" | awk '{print $5}')"
-          SHA="$(sha256sum "$OUT/$NAME" | awk '{print $1}')"
+          cp app/build/outputs/apk/release/app-release.apk "$APK_PATH"
+          BYTES="$(stat -c %s "$APK_PATH")"
+          SIZE="$(numfmt --to=iec-i --suffix=B --format='%.1f' "$BYTES")"
+          SHA="$(sha256sum "$APK_PATH" | awk '{print $1}')"
           {
             echo "Verified zero-network-permission Android TV APK built by GitHub Actions (R8-shrunk, no native code)."
             echo
@@ -117,17 +124,43 @@ jobs:
             echo
             echo "| APK | Size | SHA-256 |"
             echo "|---|---|---|"
-            echo "| \`${NAME}\` | ${SIZE} | \`${SHA}\` |"
+            echo "| \`${NAME}\` | ${SIZE} (${BYTES} bytes) | \`${SHA}\` |"
+            echo
+            echo "Verify after download: \`sha256sum ${NAME}\`"
           } > release-notes.md
-          cat release-notes.md
+
           if gh release view "${TAG}" >/dev/null 2>&1; then
-            gh release upload "${TAG}" "$OUT/$NAME" --clobber
+            echo "Release ${TAG} exists: replacing the APK and rewriting the notes with its checksum."
+            GENERATED="$(gh api "repos/${GITHUB_REPOSITORY}/releases/generate-notes" \
+              -f tag_name="${TAG}" --jq .body 2>/dev/null || true)"
+            if [ -n "$GENERATED" ]; then
+              printf '\n%s\n' "$GENERATED" >> release-notes.md
+            fi
+            cat release-notes.md
+            gh release upload "${TAG}" "$APK_PATH" --clobber
+            gh release edit "${TAG}" --title "AdMute TV ${TAG}" --notes-file release-notes.md
           else
-            gh release create "${TAG}" "$OUT/$NAME" \
+            cat release-notes.md
+            gh release create "${TAG}" "$APK_PATH" \
               --title "AdMute TV ${TAG}" \
               --notes-file release-notes.md \
               --generate-notes
           fi
+
+          # Round-trip check: the published asset and the notes must both carry this job's SHA-256.
+          VERIFY="$(mktemp -d)"
+          gh release download "${TAG}" --pattern "$NAME" --dir "$VERIFY" --clobber
+          PUBLISHED_SHA="$(sha256sum "$VERIFY/$NAME" | awk '{print $1}')"
+          if [ "$PUBLISHED_SHA" != "$SHA" ]; then
+            echo "::error::Published ${NAME} SHA-256 ${PUBLISHED_SHA} != built ${SHA}"
+            exit 1
+          fi
+          BODY="$(gh release view "${TAG}" --json body --jq .body)"
+          if ! grep -Fq "$SHA" <<< "$BODY"; then
+            echo "::error::Release notes for ${TAG} do not contain the APK SHA-256 ${SHA}"
+            exit 1
+          fi
+          echo "OK: ${NAME} published with SHA-256 ${SHA} (${BYTES} bytes), notes match."
 
       - name: Upload test reports (on failure)
         if: failure()

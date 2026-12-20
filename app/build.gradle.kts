@@ -11,8 +11,8 @@ android {
         applicationId = "com.admute.tv"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "1.2.0"
+        versionCode = 6
+        versionName = "1.2.1"
     }
 
     // No native libraries at all, so a single small universal APK runs on every Android TV

@@ -27,7 +27,8 @@ import com.admute.tv.core.MediaSessionVerdict
  * It is a [NotificationListenerService] only because Notification access is what Android requires
  * for `MediaSessionManager.getActiveSessions()`; notifications themselves are ignored. Nothing is
  * polled: work happens only when a session's playback state or metadata changes, plus a 1 s
- * timer while a mute or an ad-pod hold is pending.
+ * timer while a mute, an ad-pod hold or a pod tombstone (torn-down ad session) is pending, so a
+ * tombstone still expires on time when no further callbacks arrive.
  *
  * Sessions of apps switched off in Monitored Apps (see `Prefs.isIgnoredPackage`) are dropped from
  * the detector on every update, so excluding an app stops MediaSession muting there too.
@@ -51,7 +52,7 @@ class AdMediaSessionListener : NotificationListenerService() {
         override fun run() {
             if (!connected) return
             try {
-                report(detector.evaluate(SystemClock.elapsedRealtime()))
+                report(detector.tick(SystemClock.elapsedRealtime()))
                 AdMuteCoordinator.checkTimeout(this@AdMediaSessionListener)
             } catch (t: Throwable) {
                 Log.w(TAG, "MediaSession tick failed", t)
@@ -96,6 +97,7 @@ class AdMediaSessionListener : NotificationListenerService() {
         }
         unregisterAll()
         detector.clear()
+        lastLogged = null
         if (connected) {
             connected = false
             AdMuteCoordinator.setServiceActive(this, DetectionSource.MEDIA_SESSION, false)
@@ -131,7 +133,7 @@ class AdMediaSessionListener : NotificationListenerService() {
                 Log.w(TAG, "Could not watch ${controller.packageName}", e)
             }
         }
-        report(detector.retainSessions(callbacks.values.map { it.key }.toSet()))
+        report(detector.retainSessions(callbacks.values.map { it.key }.toSet(), SystemClock.elapsedRealtime()))
     }
 
     private fun onUpdate(key: String, controller: MediaController) {
@@ -139,7 +141,7 @@ class AdMediaSessionListener : NotificationListenerService() {
         try {
             if (AdMuteCoordinator.getPrefs(this).isIgnoredPackage(controller.packageName)) {
                 // Excluded (or system) app: forget the session so it can never hold an ad state.
-                report(detector.onSessionRemoved(key, SystemClock.elapsedRealtime()))
+                report(detector.onSessionRemoved(key, SystemClock.elapsedRealtime(), keepPodHold = false))
                 return
             }
             report(detector.onSnapshot(snapshotOf(key, controller)))
@@ -166,9 +168,31 @@ class AdMediaSessionListener : NotificationListenerService() {
     }
 
     private fun report(verdict: MediaSessionVerdict) {
+        logTransitions(verdict)
         AdMuteCoordinator.reportMediaSession(this, verdict)
         scheduleTickIfNeeded()
     }
+
+    /**
+     * Transition-only diagnostics for hardware QA (`adb logcat -s AdMute`; kept in R8 release builds):
+     * a line when the verdict's ad state, package, reason or pod hold changes, on every content resume,
+     * and for each pod tombstone event. Nothing is logged while the verdict stays the same.
+     */
+    private fun logTransitions(v: MediaSessionVerdict) {
+        for (e in detector.drainEvents()) Log.i(LOG_TAG, "MediaSession $e")
+        val key = LoggedState(v.inAd, v.packageName.takeIf { v.inAd }, v.reason, v.podHold)
+        if (key == lastLogged && !v.contentResumed) return
+        lastLogged = key
+        Log.i(
+            LOG_TAG,
+            "MediaSession verdict inAd=${v.inAd} contentResumed=${v.contentResumed} playing=${v.isPlaying} " +
+                "pkg=${v.packageName} reason=${v.reason} actions=${v.actions} durationMs=${v.durationMs} podHold=${v.podHold}"
+        )
+    }
+
+    private data class LoggedState(val inAd: Boolean, val packageName: String?, val reason: String?, val podHold: Boolean)
+
+    private var lastLogged: LoggedState? = null
 
     /** Ticks only while something time-based is pending (ad hold, mute hold); idle otherwise. */
     private fun scheduleTickIfNeeded() {
@@ -195,6 +219,8 @@ class AdMediaSessionListener : NotificationListenerService() {
     companion object {
         private const val TAG = "AdMediaSessionListener"
         private const val TICK_MS = 1000L
+        /** Shared, release-visible QA log tag: `adb logcat -s AdMute`. */
+        const val LOG_TAG = "AdMute"
 
         /** True if this listener is listed in Settings.Secure `enabled_notification_listeners`. */
         fun isEnabledInSettings(context: Context): Boolean {

@@ -59,6 +59,9 @@
         <item name="android:textColorHint">@color/zinc_500</item>
         <item name="android:colorControlActivated">@color/zinc_50</item>
         <item name="android:colorControlNormal">@color/zinc_600</item>
+        <!-- Dark backdrop scrim (ZincDialogs also sets FLAG_DIM_BEHIND + setDimAmount in code). -->
+        <item name="android:backgroundDimEnabled">true</item>
+        <item name="android:backgroundDimAmount">0.75</item>
     </style>
 
     <!-- Custom Box Editor toolbar / legacy pill button (unchanged; the editor still uses it). -->

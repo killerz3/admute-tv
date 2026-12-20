@@ -573,6 +573,8 @@ object AdMuteCoordinator {
     const val TEST_MUTE_MS = 2_000L
 
     private const val TAG = "AdMuteCoordinator"
+    /** Release-visible QA log tag shared with the MediaSession listener (`adb logcat -s AdMute`). */
+    private const val QA_LOG_TAG = "AdMute"
     private const val MEDIA_SESSION_LABEL = "Media playback"
     private const val MEDIA_SESSION_REASON = "Seek disabled"
     private const val ACCESSIBILITY_REASON = "On-screen label"
@@ -615,6 +617,7 @@ object AdMuteCoordinator {
         val now = SystemClock.elapsedRealtime()
         when (action) {
             MuteAction.MUTE -> {
+                Log.i(QA_LOG_TAG, "MUTE source=$source pkg=$packageName reason=$reason mode=${prefs.muteMode}")
                 // A real ad takes over from a Test Mute: the audio is already down, keep it.
                 if (testing) cancelTestLocked()
                 // A continuation of the same ad break is silenced again without a second toast.
@@ -626,6 +629,7 @@ object AdMuteCoordinator {
                 onBreakMutedLocked(source, packageName, reason, now)
             }
             MuteAction.UNMUTE -> {
+                Log.i(QA_LOG_TAG, "UNMUTE (audio restored)")
                 audio.unmute(prefs.showStatusToast)
                 onBreakUnmutedLocked(now)
             }

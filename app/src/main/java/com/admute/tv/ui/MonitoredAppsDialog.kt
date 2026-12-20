@@ -94,6 +94,9 @@ class MonitoredAppsDialog(
             .setView(content)
             .create()
             .also { d ->
+                // Builder already adds the scrim; explicit here because this full-height list dialog
+                // covers most of the right pane and must never leave it at full brightness.
+                ZincDialogs.applyScrim(d)
                 d.setOnShowListener { (list.getChildAt(0)?.takeIf { it is SettingRow } ?: done).requestFocus() }
                 d.show()
             }

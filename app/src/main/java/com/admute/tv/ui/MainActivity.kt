@@ -774,7 +774,9 @@ class MainActivity : AppCompatActivity() {
         }
         binders += {
             val s = current()
-            slider.setStep(s, steps, label(s))
+            val value = label(s)
+            slider.setStep(s, steps, value)
+            row.setValueDescription(value)
             row.setSubtitle(subtitle(s))
         }
         return row

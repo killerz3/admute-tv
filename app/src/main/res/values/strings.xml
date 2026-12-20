@@ -33,7 +33,7 @@
     <!-- Protection -->
     <string name="row_auto_mute">Auto-Mute</string>
     <string name="row_accessibility">Accessibility Detector</string>
-    <string name="row_accessibility_sub">Prime Video, Hulu, Tubi · Auto-Skip</string>
+    <string name="row_accessibility_sub">ZEE5, JioHotstar, Prime Video · Auto-Skip</string>
     <string name="row_media_session">YouTube MediaSession</string>
     <string name="row_media_session_sub">Notification access · zero CPU</string>
     <string name="row_auto_skip">Auto-Skip Ads</string>
